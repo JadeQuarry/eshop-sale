@@ -1,0 +1,83 @@
+name: 更新特價資料
+
+# 這個檔只管「什麼時候跑」和「發布網站」，實際的工作都寫在 scripts/ci/run.sh。
+on:
+  schedule:
+    # GitHub 用的是 UTC 時間。下面兩行等於台灣時間每天 05:23 與 17:23 各更新一次。
+    - cron: '23 21 * * *'
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'update＝更新資料並發布網站；probe＝只檢查各資料來源連不連得上'
+        type: choice
+        options: [update, probe]
+        default: update
+      full_scan:
+        description: '完整重掃所有商品編號（平常不用勾，每 7 天會自動做一次）'
+        type: boolean
+        default: false
+      args:
+        description: '進階參數（平常留空）'
+        type: string
+        default: ''
+  push:
+    branches: [main]
+    paths: ['site/**', 'scripts/**', 'package.json']
+
+permissions:
+  contents: write # 把已認得的遊戲與歷史低價存回 state 分支
+  pages: write # 發布網站
+  id-token: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      deploy: ${{ steps.run.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - id: run
+        name: 抓各地區價格並產生資料
+        run: |
+          if [ -f scripts/ci/run.sh ]; then
+            bash scripts/ci/run.sh
+          else
+            echo "::notice::程式還沒放上來，這次先跳過。"
+          fi
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode || 'update' }}
+          FULL_SCAN: ${{ inputs.full_scan && '1' || '' }}
+          ARGS: ${{ inputs.args }}
+
+      - if: steps.run.outputs.deploy == '1'
+        uses: actions/configure-pages@v6
+
+      - if: steps.run.outputs.deploy == '1'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: update
+    if: needs.update.outputs.deploy == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
