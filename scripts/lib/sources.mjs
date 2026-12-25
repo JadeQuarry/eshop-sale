@@ -165,7 +165,7 @@ export function parseJpProduct(html) {
   };
 }
 
-// ───────────────────────── 香港：官方網路商店的清單頁（台灣與香港共用商品編號） ─────────────────────────
+// ───────────────────────── 香港：官方網路商店的清單頁（臺灣與香港共用商品編號） ─────────────────────────
 
 export function parseHkListing(html) {
   const items = [];
@@ -212,7 +212,7 @@ export function parseHkProduct(html) {
 
 // ───────────────────────── 美洲：沒有免金鑰的清單，改從「商品編號 → 商品網址」反查名稱 ─────────────────────────
 
-// 香港／台灣共用編號的官方商品頁（ec.nintendo.com/HK/zh/titles/編號）：名稱、圖片、平台、對應語言都在頁面裡
+// 香港／臺灣共用編號的官方商品頁（ec.nintendo.com/HK/zh/titles/編號）：名稱、圖片、平台、對應語言都在頁面裡
 export function parseHkTitlePage(html) {
   const ld = jsonLdObjects(html).find(isProduct);
   // 只認頁面裡明確標示的商品名稱；「找不到頁面」之類的頁面沒有這個欄位
@@ -255,7 +255,7 @@ export function parseHkSoftwarePage(html) {
   return [...out.values()];
 }
 
-// 香港／台灣官網的舊版軟體清單（JSON，只收到 2022 年）：拿來認較早期的中文遊戲
+// 香港／臺灣官網的舊版軟體清單（JSON，只收到 2022 年）：拿來認較早期的中文遊戲
 // imgBase：這份清單的圖片放在哪個資料夾（清單裡只寫檔名）
 export function parseHkLegacy(text, imgBase = '') {
   let arr;

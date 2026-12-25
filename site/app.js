@@ -92,7 +92,7 @@
     c: (r) => 'https://images.ctfassets.net/o5v89n4kg6h4/' + r + '?w=240&fm=webp',
     u: (r) => 'https://assets.nintendo.com/image/upload/c_fill,w_240/q_auto/f_auto/' + r,
     a: (r) => 'https://assets.nintendo.eu/image/private/f_auto,q_auto,w_240/' + r,
-    l: (r) => 'https://www.nintendo.com/hk/software/img/bnr/' + r, // 香港／台灣舊清單的宣傳圖（官方商品頁沒有圖時的備用）
+    l: (r) => 'https://www.nintendo.com/hk/software/img/bnr/' + r, // 香港／臺灣舊清單的宣傳圖（官方商品頁沒有圖時的備用）
     t: (r) => 'https://www.nintendo.com/tw/software/img/bnr/' + r,
   };
   function imgUrl(p) {
@@ -139,7 +139,7 @@
     return box;
   }
   const STORE_URL = (cc, lang, id) => {
-    if (cc === 'TW') return ''; // 台灣沒有網頁版商店
+    if (cc === 'TW') return ''; // 臺灣沒有網頁版商店
     if (cc === 'JP') return `https://store-jp.nintendo.com/item/software/D${id}`;
     return `https://ec.nintendo.com/${cc}/${lang}/titles/${id}`; // 任天堂官方的商品連結，會自動轉到該區的商店頁
   };
@@ -891,7 +891,7 @@
     }
     return code.charAt(0).toUpperCase() + code.slice(1);
   }
-  const VERSIONS = [['h', 'hk', '港台版', '台灣、香港'], ['e', 'eu', '歐洲版', '歐洲、澳洲、紐西蘭、南非'], ['u', 'us', '美洲版', '美國、加拿大與中南美洲'], ['j', 'jp', '日本版', '日本']];
+  const VERSIONS = [['h', 'hk', '港台版', '臺灣、香港'], ['e', 'eu', '歐洲版', '歐洲、澳洲、紐西蘭、南非'], ['u', 'us', '美洲版', '美國、加拿大與中南美洲'], ['j', 'jp', '日本版', '日本']];
   function langPanel(g) {
     const L = (g.info && g.info.L) || {};
     const fams = new Set(g.rows.map((x) => x.c.fam));

@@ -2,8 +2,8 @@
 // 這裡的價格與折扣都是編出來的範例，不是真實資料。
 import { BASE, COUNTRIES } from '../lib/config.mjs';
 
-// [英文名, 香港／台灣商店名, 日本商店名, 主機(1=Switch 2=Switch 2), 美金定價, 有無中文(1/0), 旗標]
-// 旗標：J=只在日本賣、X=台灣沒上架、H=只在香港／台灣賣（一定有特價）、G=官方商品頁已經下架（讀不到，只剩舊清單有名稱與圖）
+// [英文名, 香港／臺灣商店名, 日本商店名, 主機(1=Switch 2=Switch 2), 美金定價, 有無中文(1/0), 旗標]
+// 旗標：J=只在日本賣、X=臺灣沒上架、H=只在香港／臺灣賣（一定有特價）、G=官方商品頁已經下架（讀不到，只剩舊清單有名稱與圖）
 export const GAMES = [
   ['The Legend of Zelda: Breath of the Wild', '薩爾達傳說 曠野之息', 'ゼルダの伝説 ブレス オブ ザ ワイルド', 1, 59.99, 1, ''],
   ['The Legend of Zelda: Tears of the Kingdom', '薩爾達傳說 王國之淚', 'ゼルダの伝説 ティアーズ オブ ザ キングダム', 1, 69.99, 1, ''],
@@ -109,7 +109,7 @@ const fakeHash = (n) => {
   return s;
 };
 
-// 仿照實測到的香港／台灣官方商品頁（ec.nintendo.com/HK/zh/titles/編號）：欄位位置與寫法照實際頁面，內容是編的。
+// 仿照實測到的香港／臺灣官方商品頁（ec.nintendo.com/HK/zh/titles/編號）：欄位位置與寫法照實際頁面，內容是編的。
 // o：name、plat(1|2)、hero（主圖網址）、zh（有無中文）、shots（截圖檔名）、videos（YouTube 編號）、handheld、cloud、demo、iap、online、dlc、aid、publisher、tagline、desc
 export function hkTitlePage(o) {
   const platName = o.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch';
@@ -288,7 +288,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
     return `<!DOCTYPE html><html><head><title>セール中ソフト | Nintendo Store</title></head><body><div id="app"></div><script id="mobify-data" type="application/json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script></body></html>`;
   }
 
-  // 香港／台灣共用編號的官方商品頁與香港官網軟體頁（依實際頁面的結構）
+  // 香港／臺灣共用編號的官方商品頁與香港官網軟體頁（依實際頁面的結構）
   // 只在日本賣的特價遊戲裡，最後一款當作 CERO Z
   const jpOnlySale = games.filter((g) => g.jpOnly && g.sale.jp);
   const adultJp = !sample && jpOnlySale.length > 1 ? jpOnlySale[jpOnlySale.length - 1] : null;

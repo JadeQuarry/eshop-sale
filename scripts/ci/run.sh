@@ -7,7 +7,7 @@ MODE="${MODE:-update}"
 REMOTE_URL="${REMOTE_URL:-https://x-access-token:${GITHUB_TOKEN:-}@github.com/${GITHUB_REPOSITORY:-}.git}"
 FETCH_CMD="${FETCH_CMD:-node scripts/fetch.mjs}"
 PROBE_CMD="${PROBE_CMD:-node scripts/probe.mjs}"
-DAY_START="${DAY_START:-05:00}" # 新的一天從台灣時間幾點算起（例行更新排在清晨 5 點多）
+DAY_START="${DAY_START:-05:00}" # 新的一天從臺灣時間幾點算起（例行更新排在清晨 5 點多）
 BOT_NAME='github-actions[bot]'
 BOT_MAIL='41898282+github-actions[bot]@users.noreply.github.com'
 

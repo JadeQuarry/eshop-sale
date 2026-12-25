@@ -178,6 +178,7 @@ test('完整流程：第一次執行', async () => {
 
   assert.equal(meta.countries.length, 22);
   assert.ok(meta.countries.every((c) => c.ok), '所有地區都應該成功');
+  assert.equal(meta.countries.find((c) => c.cc === 'TW').name, '臺灣', '地區名稱用正體寫法（畫面、價格清單、通知都用這個名稱）');
   for (const cc of ['TW', 'HK', 'JP', 'US', 'MX', 'GB', 'ZA']) assert.ok(meta.countries.find((c) => c.cc === cc).n > 10, cc + ' 應該有特價清單');
   assert.equal(meta.status.warnings.length, 0);
   assert.equal(meta.games >= GAMES.length - 2, true);
@@ -244,7 +245,7 @@ test('完整流程：第一次執行', async () => {
   for (const it of tw.items) {
     const [off, title, , img, reg, sale, end, start, plat, z, lw, key] = it;
     const g = world.byFamOff.hk.get(off);
-    assert.ok(g && g.tw, '台灣清單只會有台灣有上架的遊戲');
+    assert.ok(g && g.tw, '臺灣清單只會有臺灣有上架的遊戲');
     assert.equal(title, g.zh);
     assert.ok(sale < reg && sale > 0);
     assert.equal(end, g.sale.tw.end);
@@ -253,7 +254,7 @@ test('完整流程：第一次執行', async () => {
     assert.equal(lw, 0, '剛開始追蹤時不該標史低');
     assert.ok(/^[a-z]:/.test(img), '圖片網址應壓縮成短代碼');
     assert.ok(/^[euhj][0-9a-z]+$/.test(key));
-    // 香港／台灣的官方商品頁有列對應語言，直接以它為準
+    // 香港／臺灣的官方商品頁有列對應語言，直接以它為準
     assert.equal(z, g.zhOk ? 1 : 0, g.en);
   }
   assert.equal(tw.items.length, world.games.filter((g) => g.tw && g.sale.tw).length);
@@ -527,7 +528,7 @@ test('容錯：價格介面大量失敗時整次放棄，不輸出不完整資�
   await assert.rejects(() => fs.access(path.join(dirs.outDir, 'meta.json')), '失敗時不應寫出資料');
 });
 
-test('香港／台灣官方來源的解析（依實測到的結構）', () => {
+test('香港／臺灣官方來源的解析（依實測到的結構）', () => {
   const page = '<html><head><title>超級瑪利歐銀河｜下載版軟體｜任天堂</title><meta name="search.name" content="超級瑪利歐銀河"/><meta name="search.platform" content="HAC"/><meta name="search.thumbnail" content="https://img-eshop.cdn.nintendo.net/i/a4b83fe878411b7bf7c156155ce84a709c5c64fd1626a5176ee1bdcbae0924aa.jpg"/></head><body><div>平台</div><div>Nintendo Switch</div><div>對應語言</div><div><span>日文</span>, <span>英文</span>, <span>中文 (繁體字)</span></div><p>若要使用保管儲存資料服務</p></body></html>';
   assert.deepEqual(parseHkTitlePage(page), { name: '超級瑪利歐銀河', img: 'https://img-eshop.cdn.nintendo.net/i/a4b83fe878411b7bf7c156155ce84a709c5c64fd1626a5176ee1bdcbae0924aa.jpg', plat: 1, zh: 1, info: {} });
 
@@ -635,7 +636,7 @@ test('每次查詢有上限：一次查不完會記住進度，下次接著查�
   assert.ok(meta.countries.every((c) => c.ok));
   const world = createWorld({ now });
   const tw = await readJson(path.join(dirs.outDir, 'sale', 'TW.json'));
-  assert.equal(tw.items.length, world.games.filter((g) => g.tw && g.sale.tw).length, '補齊後台灣的特價清單要完整');
+  assert.equal(tw.items.length, world.games.filter((g) => g.tw && g.sale.tw).length, '補齊後臺灣的特價清單要完整');
   const key = 'e' + world.games[0].ids.eu.toString(36);
   let entry = null;
   for (let i = 0; i < meta.shards; i++) {

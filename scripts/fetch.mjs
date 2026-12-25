@@ -150,8 +150,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const usMiss = await readJson(S('us-miss.json'), {});
   const usNeed = new Set(await readJson(S('us-need.json'), [])); // 上次列出來卻沒有縮圖的美區遊戲：這次直接讀商品頁補圖
   const hkMiss = await readJson(S('hk-miss.json'), {});
-  const hkLegacyImg = await readJson(S('hk-legacy-img.json'), {}); // 香港／台灣舊清單附的宣傳圖：官方商品頁拿不到圖時的備用縮圖
-  const hkDetail = await readJson(S('detail-hk.json'), {}); // 香港／台灣官方商品頁讀到的詳細資料（語言、資訊、畫面），格式見 lib/info.mjs
+  const hkLegacyImg = await readJson(S('hk-legacy-img.json'), {}); // 香港／臺灣舊清單附的宣傳圖：官方商品頁拿不到圖時的備用縮圖
+  const hkDetail = await readJson(S('detail-hk.json'), {}); // 香港／臺灣官方商品頁讀到的詳細資料（語言、資訊、畫面），格式見 lib/info.mjs
   const jpDetail = await readJson(S('detail-jp.json'), {}); // 日本商店商品頁讀到的詳細資料（規格表與截圖）
   const prices = {};
   for (const c of COUNTRIES) prices[c.cc] = loadPrices(await readJson(S(`prices-${c.cc}.json`), {}));
@@ -184,7 +184,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const euOffs = [...eu.recs.keys()].sort((a, b) => a - b);
   const famIds = (fam) => (fam === 'eu' ? euOffs : [...ids[fam].set].sort((a, b) => a - b));
 
-  // 3a. 香港／台灣：官網舊版清單（一個月讀一次就夠）與官網軟體頁（最近與即將發售的遊戲）
+  // 3a. 香港／臺灣：官網舊版清單（一個月讀一次就夠）與官網軟體頁（最近與即將發售的遊戲）
   {
     let legacy = 0;
     if (!meta.hkLegacyDay || dayNum - meta.hkLegacyDay >= 30 || meta.hkLegacyV !== 2) {
@@ -355,7 +355,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     return out.sort((a, b) => a - b);
   };
 
-  // 4a. 歐洲參考國；香港（含掃編號）與台灣；日本；美國（含掃編號）
+  // 4a. 歐洲參考國；香港（含掃編號）與臺灣；日本；美國（含掃編號）
   await refFull('eu');
   log(`GB：${prices.GB.size} 筆價格`);
   await refFull('hk');
@@ -429,10 +429,10 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     saleOffs[fam] = sset;
   }
 
-  // 5a. 香港（台灣共用）：逐一讀官方商品頁。特價中的現在就查；沒特價的排到最後，用剩下的時間慢慢補。
+  // 5a. 香港（臺灣共用）：逐一讀官方商品頁。特價中的現在就查；沒特價的排到最後，用剩下的時間慢慢補。
   const hk = { looked: 0, fails: 0, blocked: false, status: 0, left: lim('HK_TITLE_LOOKUPS') };
   const hkTodo = (o) => !(hkMiss[o] && dayNum - hkMiss[o] < 14);
-  // 台灣也在特價的排前面：app 預設看台灣，名稱、圖片與詳細資料先補這些
+  // 臺灣也在特價的排前面：app 預設看臺灣，名稱、圖片與詳細資料先補這些
   const twOnSale = (o) => {
     const p = prices.TW && prices.TW.get(o);
     return p && isSale(p, nowSec) ? 1 : 0;
@@ -588,15 +588,15 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     status.sources.jpDetail = { known: Object.keys(jpDetail).length, looked: got, pending };
   }
 
-  // 5d. 香港／台灣沒在特價的遊戲：用剩下的時間補名稱與圖片（比價時才看得到名稱）
+  // 5d. 香港／臺灣沒在特價的遊戲：用剩下的時間補名稱與圖片（比價時才看得到名稱）
   {
     const rest = famIds('hk').filter((o) => !saleOffs.hk.has(o) && priced('hk', o) && hkTodo(o));
     await hkLookups(hkOrder(rest));
-    if (hk.blocked) warn(`香港／台灣的官方商品頁讀不到（HTTP ${hk.status}），這兩區這次只會顯示先前已認得的遊戲`);
+    if (hk.blocked) warn(`香港／臺灣的官方商品頁讀不到（HTTP ${hk.status}），這兩區這次只會顯示先前已認得的遊戲`);
     const missing = hkSale.filter((o) => !names.hk[o]).length;
-    if (missing) status.notes.push(`香港／台灣還有 ${missing} 款特價中的遊戲沒認出名稱，暫時不會列出，之後幾次更新會補上`);
+    if (missing) status.notes.push(`香港／臺灣還有 ${missing} 款特價中的遊戲沒認出名稱，暫時不會列出，之後幾次更新會補上`);
     const noDetail = hkSale.filter((o) => names.hk[o] && !hkDetail[o] && hkTodo(o)).length; // 官方已經沒有商品頁的不算
-    if (noDetail) status.notes.push(`香港／台灣還有 ${noDetail} 款特價中的遊戲沒讀到詳細資料（語言、資訊、畫面），之後幾次更新會補上`);
+    if (noDetail) status.notes.push(`香港／臺灣還有 ${noDetail} 款特價中的遊戲沒讀到詳細資料（語言、資訊、畫面），之後幾次更新會補上`);
     const reread = hkSale.filter((o) => names.hk[o] && hkStale(o) && hkTodo(o)).length; // 用舊讀法讀的、還要重讀一次的
     status.sources.hk = { ok: !hk.blocked, known: Object.keys(names.hk).length, missing, looked: hk.looked, detail: Object.keys(hkDetail).length, noDetail, reread };
   }
@@ -708,7 +708,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
       const rec = R[fam];
       if (!rec) continue;
       const title = fam === 'us' && !rec.proper && R.eu ? R.eu.name : rec.name;
-      // 副標題：香港／台灣補英文名（商品名已含英文就不重複），其他地區補中文名
+      // 副標題：香港／臺灣補英文名（商品名已含英文就不重複），其他地區補中文名
       const sub = fam === 'hk' ? (enName && !norm(rec.name).includes(norm(enName)) ? enName : '') : zhName || (fam === 'jp' ? enName : '');
       // 其餘語言的名稱只拿來搜尋，不顯示
       const more = [...new Set([zhName, enName, jaName].filter((n) => n && n !== title && n !== sub))].join(' ');

@@ -5,9 +5,9 @@
 export const BASE = 70010000000000;
 
 // fam（家族）＝共用同一組商品編號的地區：
-//   eu = 歐洲／澳紐／南非   us = 美洲   jp = 日本   hk = 香港＋台灣
+//   eu = 歐洲／澳紐／南非   us = 美洲   jp = 日本   hk = 香港＋臺灣
 export const COUNTRIES = [
-  { cc: 'TW', name: '台灣', cur: 'TWD', fam: 'hk', lang: 'zh' },
+  { cc: 'TW', name: '臺灣', cur: 'TWD', fam: 'hk', lang: 'zh' },
   { cc: 'HK', name: '香港', cur: 'HKD', fam: 'hk', lang: 'zh' },
   { cc: 'JP', name: '日本', cur: 'JPY', fam: 'jp', lang: 'ja' },
   { cc: 'US', name: '美國', cur: 'USD', fam: 'us', lang: 'en' },
@@ -52,7 +52,7 @@ export const URLS = {
     (p) => `https://store.nintendo.com.hk/download-code?product_list_limit=48&p=${p}`,
   ],
   hkItem: (id) => `https://store.nintendo.com.hk/${id}`,
-  // 香港／台灣共用編號的官方商品頁、官網軟體頁，以及官網舊版軟體清單（2017–2022 年）
+  // 香港／臺灣共用編號的官方商品頁、官網軟體頁，以及官網舊版軟體清單（2017–2022 年）
   hkTitle: (id) => `https://ec.nintendo.com/HK/zh/titles/${id}`,
   hkSoftware: 'https://www.nintendo.com/hk/software/switch',
   hkLegacy: ['https://www.nintendo.com/tw/data/json/switch_software.json', 'https://www.nintendo.com/hk/data/json/switch_software.json'],
@@ -88,7 +88,7 @@ export const LIMITS = {
   JP_LIST_MIN_MISSING: 150,    // 缺名稱的特價遊戲超過這個數才去翻特價清單
   JP_CATALOG_PAGES: 120,        // 日本全部遊戲的清單，每次接著往下翻幾頁（慢慢把沒特價的也認起來）
   ITEM_LOOKUPS: 240,           // 日本每次最多逐一查幾個商品頁（補漏網之魚）
-  HK_TITLE_LOOKUPS: 5000,      // 香港／台灣每次最多逐一查幾個官方商品頁
+  HK_TITLE_LOOKUPS: 5000,      // 香港／臺灣每次最多逐一查幾個官方商品頁
   US_RESOLVE: 6000,            // 美區每次最多解析幾個商品網址
   US_PAGE_LOOKUPS: 2400,       // 美區每次最多讀幾個商品頁（補正式名稱與圖片；對不到歐版的遊戲只有這裡拿得到圖）
   HISTORY_MIN_DAYS: 14,        // 追蹤滿幾天後才顯示「史低」標籤
