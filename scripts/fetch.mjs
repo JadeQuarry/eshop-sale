@@ -142,6 +142,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const names = {};
   for (const fam of ['us', 'hk', 'jp']) names[fam] = await readJson(S(`names-${fam}.json`), {});
   const usMiss = await readJson(S('us-miss.json'), {});
+  const usNeed = new Set(await readJson(S('us-need.json'), [])); // 上次列出來卻沒有縮圖的美區遊戲：這次直接讀商品頁補圖
   const hkMiss = await readJson(S('hk-miss.json'), {});
   const hkLegacyImg = await readJson(S('hk-legacy-img.json'), {}); // 香港／台灣舊清單附的宣傳圖：官方商品頁拿不到圖時的備用縮圖
   const prices = {};
@@ -518,7 +519,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
       euKeys.add(norm(r.name, { and: false }));
     }
     const linked = (name) => euKeys.has(norm(name)) || euKeys.has(norm(name, { and: false })) || aliasIdx.has(norm(splitEdition(name).base));
-    const needPage = [...saleOffs.us].filter((o) => nm[o] && nm[o][4] && !nm[o][5] && !linked(nm[o][0])).slice(0, blocked ? 0 : lim('US_PAGE_LOOKUPS'));
+    // 要讀商品頁的：對不到歐版的（名稱與圖片都只能從這裡來），以及上次列出來卻沒有縮圖的
+    const needPage = [...saleOffs.us].filter((o) => nm[o] && nm[o][4] && !nm[o][5] && (usNeed.has(o) || !linked(nm[o][0]))).slice(0, blocked ? 0 : lim('US_PAGE_LOOKUPS'));
     let looked = 0;
     await pool(needPage, 2, async (o) => {
       if (!nameTime()) return;
@@ -576,6 +578,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const N = lim('CMP_SHARDS');
   const cmp = Array.from({ length: N }, () => ({}));
   const saleLists = Object.fromEntries(COUNTRIES.map((c) => [c.cc, []]));
+  const noImg = {}; // 地區 → 特價清單裡沒有縮圖的筆數
+  const usNeedNext = new Set();
   const search = [];
   const curOf = Object.fromEntries(COUNTRIES.map((c) => [c.cc, c.cur]));
   let linkedGroups = 0;
@@ -631,8 +635,18 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         const lw = histReady && row[2] <= row[4] ? 1 : 0;
         const b = best && best.cc !== cc && best.twd < twd * 0.99 ? [best.cc, Math.round(best.twd)] : ['', 0];
         saleLists[cc].push([rec.off, title, sub, packImg(img), row[1], row[2], row[3], starts[cc], plat, zhLevel(g, fam), lw, g.key, b[0], b[1], more]);
+        if (!img) {
+          noImg[cc] = (noImg[cc] || 0) + 1;
+          if (fam === 'us') usNeedNext.add(rec.off);
+        }
       }
     }
+  }
+  const noImgTotal = Object.values(noImg).reduce((a, b) => a + b, 0);
+  status.images = { none: noImgTotal, cc: noImg };
+  if (noImgTotal) {
+    log(`還沒有縮圖的特價項目：${Object.entries(noImg).map(([cc, n]) => `${cc} ${n}`).join('、')}`);
+    status.notes.push(`有 ${noImgTotal} 筆特價中的遊戲還沒拿到縮圖（先用色塊代替），之後幾次更新會補上`);
   }
 
   await fs.rm(outDir, { recursive: true, force: true });
@@ -666,6 +680,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   await writeJson(S('ids.json'), idsOut);
   for (const fam of ['us', 'hk', 'jp']) await writeJson(S(`names-${fam}.json`), names[fam]);
   await writeJson(S('us-miss.json'), usMiss);
+  await writeJson(S('us-need.json'), [...usNeedNext].sort((a, b) => a - b));
   await writeJson(S('hk-miss.json'), hkMiss);
   await writeJson(S('hk-legacy-img.json'), hkLegacyImg);
   for (const c of COUNTRIES) {

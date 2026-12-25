@@ -153,6 +153,8 @@ test('完整流程：第一次執行', async () => {
   assert.equal(meta.status.warnings.length, 0);
   assert.equal(meta.games >= GAMES.length - 2, true);
 
+  assert.deepEqual(meta.status.images, { none: 0, cc: {} }, '沒有縮圖的筆數要記在狀態裡');
+  assert.deepEqual(await readJson(path.join(dirs.stateDir, 'us-need.json')), []);
   // 縮圖：每個地區的每一筆都要有圖；官方商品頁已經下架的舊遊戲，用舊清單附的圖當備用
   for (const c of meta.countries) {
     const list = await readJson(path.join(dirs.outDir, 'sale', c.cc + '.json'));
@@ -272,6 +274,21 @@ test('完整流程：隔天只做日常更新，20 天後更低價會標史低',
   await run({ http: fastHttp(w4), ...dirs, aliases, now: d4, log: () => {}, env: ENV });
   const hk4 = await readJson(path.join(dirs.outDir, 'sale', 'HK.json'));
   assert.ok(hk4.items.every((x) => x[10] === 0), '價格回到比史低高時不該標史低');
+});
+
+test('上次列出來卻沒有縮圖的美區遊戲：這次會直接讀官方商品頁補圖', async () => {
+  const now = new Date('2026-12-24T12:00:00Z');
+  const world = createWorld({ now });
+  const dirs = await tmpDirs();
+  const onSale = world.games.filter((g) => g.ids.us !== undefined && g.sale.us);
+  const [need, other] = onSale;
+  await fs.mkdir(dirs.stateDir, { recursive: true });
+  await fs.writeFile(path.join(dirs.stateDir, 'us-need.json'), JSON.stringify([need.ids.us]));
+  await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
+  const names = await readJson(path.join(dirs.stateDir, 'names-us.json'));
+  assert.equal(names[need.ids.us][5], 1, '被記下來的那一款要讀過商品頁');
+  assert.match(names[need.ids.us][1], /^https:\/\/assets\.nintendo\.com\//, '並且拿到官方圖片');
+  assert.equal(names[other.ids.us][5], 0, '對得到歐版、也沒缺圖的不用多讀一次商品頁');
 });
 
 test('容錯：商店網站擋連線時照樣完成，並留下說明', async () => {
