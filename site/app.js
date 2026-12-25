@@ -853,7 +853,7 @@
             extLink(`https://www.youtube.com/watch?v=${id}`, 'video', S.meta.sample ? null : h('img', { src: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }), svg(PLAYICON, 'play'), h('span', { class: 'sr', text: `在 YouTube 播放預告片 ${i + 1}` })))))
         : null,
       shots.length ? h('section', { class: 'gsec' }, h('h3', null, `遊戲畫面（${shots.length} 張）`), h('div', { class: 'shots' }, shots.map(pic))) : null,
-      h('div', { class: 'gfoot' }, h('p', null, '圖片與影片都是直接連到任天堂與 YouTube 的官方檔案，點圖片可以放大。')),
+      shots.length ? h('div', { class: 'gfoot' }, h('p', null, '點圖片可以放大')) : null,
     ];
   }
 
