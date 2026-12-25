@@ -40,14 +40,27 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 全站設定：管理者關掉了哪些標籤。所有人都能讀，只有管理者能改
+    // 全站設定：所有人都能讀，只有管理者能改。
+    // off＝關掉的標籤、notice＝公告、block＝玩家標籤擋字清單、cats＝分類標籤、start＝第一次來訪的預設畫面
+    function validSite(d) {
+      return d.keys().hasAll(['at']) && d.keys().hasOnly(['off', 'notice', 'block', 'cats', 'start', 'at'])
+        && d.at == request.time
+        && (!('off' in d) || (d.off is list && d.off.size() <= 5 && d.off.hasOnly(['adult', 'party', 'zh', 'low', 'tags'])))
+        && (!('notice' in d) || (d.notice is map && d.notice.keys().hasOnly(['text', 'until']) && d.notice.text is string && d.notice.text.size() <= 160))
+        && (!('block' in d) || (d.block is list && d.block.size() <= 100))
+        && (!('cats' in d) || (d.cats is list && d.cats.size() <= 12))
+        && (!('start' in d) || (d.start is map && d.start.keys().hasOnly(['cc', 'sort'])));
+    }
     match /config/site {
       allow get: if true;
+      allow create, update: if isAdmin() && validSite(request.resource.data);
+    }
+    // 管理者替單款遊戲做的標記（成人向、隱藏、推薦、分類標籤），最多 2000 款
+    match /config/games {
+      allow get: if true;
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasAll(['off', 'at']) && request.resource.data.keys().hasOnly(['off', 'at'])
-        && request.resource.data.off is list
-        && request.resource.data.off.size() <= 5
-        && request.resource.data.off.hasOnly(['adult', 'party', 'zh', 'low', 'tags'])
+        && request.resource.data.keys().hasAll(['g', 'at']) && request.resource.data.keys().hasOnly(['g', 'at'])
+        && request.resource.data.g is map && request.resource.data.g.size() <= 2000
         && request.resource.data.at == request.time;
     }
 

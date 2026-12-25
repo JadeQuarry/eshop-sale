@@ -114,9 +114,10 @@ await ok('加進 admins 後可以刪掉所有人留的某個標籤，其他標�
 });
 // ── 全站設定 ──
 const setting = (off, { transforms = time, extra = {} } = {}) => ({ writes: [{ update: { name: `${ROOT}/config/site`, fields: { off: { arrayValue: { values: off.map((stringValue) => ({ stringValue })) } }, ...extra } }, ...(transforms ? { updateTransforms: transforms } : {}) }] });
-await ok('還沒設定過時：全部顯示，而且不用登入就能讀', async () => {
+const read = () => client().getSite();
+await ok('還沒設定過時：是空的，而且不用登入就能讀', async () => {
   const guest = client();
-  assert.deepEqual(await guest.getSite(), []);
+  assert.deepEqual(await guest.getSite(), { site: {}, games: {} });
   assert.equal(guest.store.get('tagUser', null), null);
 });
 await denied('一般人建立全站設定', () => raw(':commit', setting(['adult']), b));
@@ -124,14 +125,14 @@ await denied('沒有身分就改全站設定', () => raw(':commit', setting(['ad
 const chief = client();
 await ok('管理者可以改，所有人都讀得到；也可以全部打開', async () => {
   const { uid: me } = await chief.checkAdmin();
-  await assert.rejects(chief.setSite(['adult']), { kind: 'denied' });
+  await assert.rejects(chief.setSite({ off: ['adult'] }), { kind: 'denied' });
+  await assert.rejects(chief.setGames({ e1: { h: 1 } }), { kind: 'denied' });
   await fetch(`${DB}/v1/${ROOT}/admins/${me}`, { method: 'PATCH', headers: { authorization: 'Bearer owner', 'content-type': 'application/json' }, body: '{"fields":{}}' });
-  await chief.setSite(['adult', 'party', 'zh', 'low', 'tags']);
-  assert.deepEqual(await client().getSite(), ['adult', 'party', 'zh', 'low', 'tags']);
-  await chief.setSite([]);
-  assert.deepEqual(await client().getSite(), []);
-  await chief.setSite(['adult']);
-  assert.deepEqual(await client().getSite(), ['adult']);
+  await chief.setSite({ off: ['adult', 'party', 'zh', 'low', 'tags'] });
+  assert.deepEqual((await read()).site.off, ['adult', 'party', 'zh', 'low', 'tags']);
+  await chief.setSite({ off: [] });
+  assert.deepEqual((await read()).site.off, []);
+  await chief.setSite({ off: ['adult'] });
 });
 await denied('一般人修改全站設定', () => raw(':commit', setting([]), b));
 await denied('一般人刪掉全站設定', () => raw(':commit', { writes: [{ delete: `${ROOT}/config/site` }] }, b));
@@ -139,5 +140,36 @@ await denied('設定裡放不認得的種類', () => raw(':commit', setting(['ad
 await denied('設定裡多塞欄位', () => raw(':commit', setting([], { extra: { z: { stringValue: 'y' } } }), chief));
 await denied('設定自己填時間', () => raw(':commit', setting([], { transforms: null, extra: { at: { timestampValue: '2099-01-01T00:00:00Z' } } }), chief));
 await denied('寫到 config 底下的別的文件', () => raw(':commit', { writes: [{ update: { name: `${ROOT}/config/other`, fields: {} } }] }, chief));
-await ok('擋下的都沒有改到設定', async () => assert.deepEqual(await client().getSite(), ['adult']));
+await ok('公告、擋字、分類、預設畫面各改各的，不會互相蓋掉', async () => {
+  await chief.setSite({ notice: { text: '聖誕特價', until: '2027-01-06' } });
+  await chief.setSite({ block: ['壞字', 'BAD'], cats: [{ id: 'c1', name: '雙人同樂' }] });
+  await chief.setSite({ start: { cc: 'JP', sort: 'end' } });
+  const { at, ...site } = (await read()).site;
+  assert.deepEqual(site, { off: ['adult'], notice: { text: '聖誕特價', until: '2027-01-06' }, block: ['壞字', 'BAD'], cats: [{ id: 'c1', name: '雙人同樂' }], start: { cc: 'JP', sort: 'end' } });
+  assert.ok(at);
+});
+await ok('單款遊戲的標記：加、改、拿掉一款，其他款不受影響', async () => {
+  const x = { k: ['e1', 'h2'], n: '甲', a: 1 };
+  const y = { k: ['j3'], n: '乙', h: 1, r: '好玩', c: ['c1'] };
+  await chief.setGames({ e1: x });
+  await chief.setGames({ j3: y });
+  assert.deepEqual((await read()).games, { e1: x, j3: y });
+  await chief.setGames({ e1: { ...x, a: 0 } });
+  await chief.setGames({ j3: null });
+  assert.deepEqual((await read()).games, { e1: { ...x, a: 0 } });
+  await chief.setGames({ e1: null });
+  assert.deepEqual((await read()).games, {});
+});
+await ok('一般人標不了遊戲、改不了公告', async () => {
+  await assert.rejects(b.setGames({ e1: { h: 1 } }), { kind: 'denied' });
+  await assert.rejects(b.setSite({ notice: { text: '假公告', until: '' } }), { kind: 'denied' });
+});
+await ok('擋下：公告太長、分類太多、擋字太多、預設畫面多塞東西', async () => {
+  await assert.rejects(chief.setSite({ notice: { text: '長'.repeat(161), until: '' } }), { kind: 'denied' });
+  await assert.rejects(chief.setSite({ cats: Array.from({ length: 13 }, (_, i) => ({ id: 'c' + i, name: 'x' })) }), { kind: 'denied' });
+  await assert.rejects(chief.setSite({ block: Array.from({ length: 101 }, (_, i) => 'w' + i) }), { kind: 'denied' });
+  await assert.rejects(chief.setSite({ start: { cc: 'TW', z: 1 } }), { kind: 'denied' });
+});
+await denied('一般人刪掉遊戲標記', () => raw(':commit', { writes: [{ delete: `${ROOT}/config/games` }] }, b));
+await ok('擋下的都沒有改到設定', async () => assert.deepEqual((await read()).site.off, ['adult']));
 console.log(`\n全部通過：${n} 項`);

@@ -56,6 +56,11 @@ s { text-decoration-thickness: 1px; }
 .logo path, .logo circle { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
 .updated { font-size: 12px; color: var(--muted); }
 
+.notice { margin: 10px 16px 0; padding: 4px 4px 4px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 11%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); color: var(--ink); font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
+.notice[hidden] { display: none; }
+.notice span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notice button { flex: none; width: 40px; height: 40px; display: grid; place-items: center; color: var(--muted); }
+.notice svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .banner { margin: 10px 16px 0; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--low) 14%, var(--surface)); color: var(--ink); font-size: 13px; border: 1px solid color-mix(in srgb, var(--low) 40%, transparent); }
 
 #view { outline: none; }
@@ -107,6 +112,8 @@ s { text-decoration-thickness: 1px; }
 .tag.zh { background: color-mix(in srgb, var(--accent) 13%, var(--surface)); color: var(--accent); }
 .tag.zh.maybe { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 .tag.low { background: color-mix(in srgb, var(--low) 16%, var(--surface)); color: var(--low); font-weight: 700; }
+.tag.rec { background: var(--best); color: var(--surface); font-weight: 700; }
+.tag.cat { background: none; box-shadow: inset 0 0 0 1px var(--muted); color: var(--ink); font-weight: 500; }
 .tag.party { background: color-mix(in srgb, var(--party) 15%, var(--surface)); color: var(--party); font-weight: 700; }
 .tag.s2 { box-shadow: inset 0 0 0 1px var(--line); background: none; }
 .when { font-size: 12px; color: var(--muted); }
@@ -140,6 +147,8 @@ s { text-decoration-thickness: 1px; }
 .toast button { flex: none; padding: 6px 10px; border-radius: 8px; font-weight: 700; color: inherit; background: color-mix(in srgb, var(--bg) 18%, transparent); }
 .hint { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-top: 1px dashed var(--line); font-size: 12.5px; color: var(--best); }
 .hint b { font: 700 14px/1 var(--font-num); }
+.hint.say { color: var(--ink); align-items: baseline; gap: 2px; overflow-wrap: anywhere; }
+.hint.say b { flex: none; font: 700 12.5px/1.5 inherit; font-family: inherit; color: var(--best); }
 .hint .cc, .row .cc, .result .cc { font: 600 11px/1 var(--font-num); padding: 3px 5px; border-radius: 5px; background: var(--chip); color: var(--muted); letter-spacing: .04em; }
 .more { display: block; margin: 14px auto 0; padding: 10px 22px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; }
 .sentinel { height: 1px; }
@@ -284,6 +293,39 @@ s { text-decoration-thickness: 1px; }
 .dev-code code { overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; font-size: 15px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); }
 .dev-code + .muted { margin-bottom: 14px; }
 .center { text-align: center; }
+.extra { display: contents; }
+.prose.admin { gap: 10px; }
+.set-group { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 0 14px; }
+.set-group summary, .gadmin summary { cursor: pointer; padding: 13px 0; font-size: 15px; font-weight: 700; }
+.set-group .set { padding: 12px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.prose .set-group ul.sets { margin-top: 0; gap: 0; }
+.set-body { display: grid; gap: 10px; }
+.set-group[open] { padding-bottom: 12px; }
+.set-group .set-say:empty, .gadmin .set-say:empty { display: none; }
+.fld { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.fld input, .fld select { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 16px; min-height: 42px; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.prose ul.words { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.words li:not(.muted) { display: inline-flex; align-items: center; padding-left: 12px; border: 1px solid var(--line); border-radius: 999px; }
+.prose .mark-open { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 8px 0; text-align: left; font-size: 14px; }
+.mark-open b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 遊戲頁：管理這款遊戲、站長推薦、其他人看不到的提醒 */
+.gmark { display: grid; gap: 8px; padding: 0 16px; }
+.gmark:empty { display: none; }
+.gsay, .gone { padding: 9px 12px; border-radius: 12px; font-size: 14px; overflow-wrap: anywhere; }
+.gsay { border: 1px solid color-mix(in srgb, var(--best) 40%, transparent); background: color-mix(in srgb, var(--best) 8%, var(--surface)); margin-top: 8px; }
+.gsay b { color: var(--best); }
+.gone { display: grid; gap: 2px; margin-top: 8px; border: 1px solid color-mix(in srgb, var(--sale) 40%, transparent); background: color-mix(in srgb, var(--sale) 8%, var(--surface)); }
+.gone b { color: var(--sale); }
+.gadmin { margin: 10px 16px 0; padding: 0 14px; border: 1px dashed var(--muted); border-radius: 14px; }
+.gadmin[open] { padding-bottom: 14px; }
+.gadmin summary small { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.gadmin ul.sets { list-style: none; padding: 0; margin: 0 0 10px; display: grid; }
+.gadmin .set { padding: 11px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.gadmin .muted { font-size: 13px; color: var(--muted); }
+.set-cap { margin: 12px 0 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.cat-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.cat-pick .toggle { min-height: 36px; }
 .prose ul.tag-recent { list-style: none; padding: 0; display: grid; gap: 4px; }
 .tag-recent li { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); }
 .tag-recent span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }

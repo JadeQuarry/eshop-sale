@@ -19,6 +19,7 @@ await step('改別人的會被擋', async () => {
 });
 await step('兩人都收回', async () => { await a.remove(g, '測試'); await b.remove(g, '測試'); });
 await step('資料庫已清空測試資料', async () => { const c = make(); assert.deepEqual(await c.list(g), []); });
-await step('全站設定：不用登入就讀得到', async () => { const off = await make().getSite(); console.log('  目前關掉的標籤：' + (off.join('、') || '（無）')); });
-await step('全站設定：一般人改不了', async () => assert.rejects(b.setSite(['adult']), { kind: 'denied' }));
+await step('全站設定：不用登入就讀得到', async () => { const { site, games } = await make().getSite(); console.log('  目前關掉的標籤：' + ((site.off || []).join('、') || '（無）') + `；標記過的遊戲 ${Object.keys(games).length} 款`); });
+await step('全站設定：一般人改不了', async () => assert.rejects(b.setSite({ off: ['adult'] }), { kind: 'denied' }));
+await step('遊戲標記：一般人改不了', async () => assert.rejects(b.setGames({ ezzzzzzz: { h: 1 } }), { kind: 'denied' }));
 console.log('全部通過');
