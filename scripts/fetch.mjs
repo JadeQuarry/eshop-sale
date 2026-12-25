@@ -13,6 +13,7 @@ import {
 } from './lib/sources.mjs';
 import { buildGroups, makeAliasIndex, zhLevel, shardOf, hasHan, norm, splitEdition } from './lib/match.mjs';
 import { mergeInfo, isParty } from './lib/info.mjs';
+import { Makers } from './lib/makers.mjs';
 
 // 香港官方商品頁讀法的版本：有改動（例如開始記分級）就加一，舊版讀回來不完整的會重讀一次
 const HK_PARSER = 2;
@@ -632,6 +633,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const N = lim('CMP_SHARDS');
   const NI = lim('INFO_SHARDS');
   const infoOut = Array.from({ length: NI }, () => ({}));
+  const makers = new Makers();
   let infoCount = 0;
   const cmp = Array.from({ length: N }, () => ({}));
   const saleLists = Object.fromEntries(COUNTRIES.map((c) => [c.cc, []]));
@@ -686,6 +688,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         infoOut[shardOf(g.key, NI)][g.key] = inf;
         infoCount++;
       }
+      // 各地區的廠商可能不同家，全部都算
+      makers.add(g.key, zhName || enName || jaName, [R.hk && hkDetail[R.hk.off], R.eu && R.eu.info, R.jp && jpDetail[R.jp.off]].flatMap((d) => (d ? [d.pub, d.dev] : [])));
       if (isParty(inf)) {
         party = 1;
         entry.y = 1;
@@ -745,6 +749,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   status.info = { games: infoCount, hk: Object.keys(hkDetail).length, jp: Object.keys(jpDetail).length };
   log(`詳細資料：${infoCount} 款（港台官方頁面 ${Object.keys(hkDetail).length} 款、日本商店 ${Object.keys(jpDetail).length} 款）`);
   await writeJson(path.join(outDir, 'search.json'), search);
+  const MK = lim('MAKER_SHARDS');
+  log(`廠商：${await makers.write(outDir, MK)} 家`);
   const outMeta = {
     v: 1,
     updated: now.toISOString(),
@@ -754,6 +760,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     ratesDate: meta.ratesDate,
     shards: N,
     infoShards: NI,
+    mk: MK,
     countries: COUNTRIES.map((c) => ({ cc: c.cc, name: c.name, cur: c.cur, fam: c.fam, lang: c.lang, n: saleLists[c.cc].length, ok: prices[c.cc].size > 0 })),
     games: search.length,
     linked: linkedGroups,

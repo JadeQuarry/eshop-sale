@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { makerId, makerShard } from '../lib/makers.mjs';
 import { createHttp } from '../lib/http.mjs';
 import { run, packImg, unpackImg } from '../fetch.mjs';
 import { createWorld, GAMES, hkTitlePage, jpItemPage } from './mockworld.mjs';
@@ -326,6 +327,19 @@ test('完整流程：第一次執行', async () => {
     }
     assert.ok(yes >= 2 && no >= 5, `派對 ${yes} 款、非派對 ${no} 款`);
     assert.ok(meta.status.party.games > 0 && meta.status.party.sale.HK > 0);
+  }
+  // 廠商對照（管理員的廠商黑名單用）：每一地區的廠商、開發商都查得到，而且代碼跟清單的一樣
+  {
+    const maker = async (name) => (await readJson(path.join(dirs.outDir, 'mk', makerShard(makerId(name), meta.mk) + '.json')))[makerId(name)];
+    const g = world.games.find((x) => x.i % 2 && x.ids.eu !== undefined && !x.hkOnly && !x.gone && search.some((r) => r[0] === 'e' + x.ids.eu.toString(36)));
+    const x = await maker('Sample Studio');
+    assert.equal(x.m, 'Sample Studio');
+    assert.ok(x.k.includes('e' + g.ids.eu.toString(36)));
+    assert.equal(x.k.length, x.n.length);
+    const all = new Set(search.map((r) => r[0]));
+    for (const name of ['Nintendo', '任天堂', 'Sample Studio']) assert.ok((await maker(name)).k.every((k) => all.has(k)), `${name} 的遊戲都要在搜尋清單裡`);
+    const list = await readJson(path.join(dirs.outDir, 'makers.json'));
+    assert.deepEqual(list.find((r) => r[0] === 'Sample Studio'), ['Sample Studio', makerId('Sample Studio'), x.k.length]);
   }
   assert.ok(search.some((r) => r[1] === '薩爾達傳說 王國之淚' && r[2] === 'The Legend of Zelda: Tears of the Kingdom'));
 });
