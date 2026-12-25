@@ -8,7 +8,7 @@ import { BASE, COUNTRIES, FAMILY_REF, FAMILIES, countriesOf, URLS, HOST_LIMITS, 
 import { createHttp, pool } from './lib/http.mjs';
 import { priceMany, isSale, effPrice, range } from './lib/price.mjs';
 import {
-  fetchEuCatalog, parseJpListing, parseJpProduct, parseHkListing, parseHkProduct,
+  fetchEuCatalog, parseJpListing, parseJpProduct, parseHkTitlePage, parseHkSoftwarePage, parseHkLegacy,
   resolveUsSlug, nameFromSlug, parseUsProduct, getRates,
 } from './lib/sources.mjs';
 import { buildGroups, makeAliasIndex, zhLevel, shardOf, hasHan, norm, splitEdition } from './lib/match.mjs';
@@ -33,6 +33,8 @@ const IMG_PREFIX = [
   ['e', 'https://www.nintendo.com/eu/media/images/'],
   ['j', 'https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/-/Sites-all-master-catalog/ja_JP/'],
   ['h', 'https://store.nintendo.com.hk/media/catalog/product/'],
+  ['n', 'https://img-eshop.cdn.nintendo.net/i/'],
+  ['c', 'https://images.ctfassets.net/o5v89n4kg6h4/'],
 ];
 export function packImg(url) {
   let u = String(url || '');
@@ -42,6 +44,27 @@ export function packImg(url) {
   if (us) return 'u:' + us[1];
   for (const [k, p] of IMG_PREFIX) if (u.startsWith(p)) return k + ':' + u.slice(p.length);
   return u;
+}
+
+// 各國價格會存在狀態裡，這次沒查到的就沿用上次的。存檔格式：{ 編號: [原價, 特價(沒有就 -1), 特價開始, 特價結束, 查詢日] }
+function loadPrices(raw) {
+  const m = new Map();
+  for (const [k, v] of Object.entries(raw || {})) {
+    const off = Number(k);
+    const p = { off, st: 'onsale', reg: v[0], day: v[4] || 0 };
+    if (v[1] >= 0) {
+      p.sale = v[1];
+      p.start = v[2] || 0;
+      p.end = v[3] || 0;
+    }
+    m.set(off, p);
+  }
+  return m;
+}
+function dumpPrices(m) {
+  const o = {};
+  for (const [off, p] of [...m].sort((a, b) => a[0] - b[0])) o[off] = [p.reg, p.sale === undefined ? -1 : p.sale, p.start || 0, p.end || 0, p.day || 0];
+  return o;
 }
 
 // 依序翻頁抓清單：fetchPage(p) 回傳 { ok, items, totalPages }；沒有新東西就停
@@ -83,9 +106,22 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   // ── 讀取上次留下的狀態 ──
   const meta = await readJson(S('meta.json'), {});
   const idsState = await readJson(S('ids.json'), {});
+  const ids = {}; // 家族 → { set: 已知的有效編號, cursor: 這一輪掃到哪（null＝沒有進行中的一輪）, hi: 這一輪的終點, passDone: 上次掃完一輪的日期 }
+  for (const fam of ['us', 'hk', 'jp']) {
+    const st = idsState[fam] || {};
+    ids[fam] = { set: new Set(st.ids || []), cursor: st.cursor === undefined ? null : st.cursor, hi: st.hi || 0, ext: st.ext || 0, passDone: st.passDone || '' };
+  }
   const names = {};
   for (const fam of ['us', 'hk', 'jp']) names[fam] = await readJson(S(`names-${fam}.json`), {});
   const usMiss = await readJson(S('us-miss.json'), {});
+  const hkMiss = await readJson(S('hk-miss.json'), {});
+  const prices = {};
+  for (const c of COUNTRIES) prices[c.cc] = loadPrices(await readJson(S(`prices-${c.cc}.json`), {}));
+  const setName = (fam, it) => {
+    const old = names[fam][it.off];
+    const zh = it.zh === 1 || it.zh === 0 ? it.zh : old && old[3] !== undefined ? old[3] : -1;
+    names[fam][it.off] = [it.name, it.img || (old && old[1]) || '', it.plat || (old && old[2]) || 1, zh];
+  };
   if (!meta.since) meta.since = today;
 
   // ── 1. 匯率 ──
@@ -106,144 +142,312 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   if (!eu.ok) throw new Error(eu.error || '歐洲清單讀取失敗');
   status.sources.eu = { ok: true, n: eu.recs.size };
 
-  // ── 3. 美洲／香港／日本：用價格介面掃出有效的商品編號 ──
-  const famOffs = { eu: [...eu.recs.keys()] };
-  const prices = {};
-  for (const fam of ['us', 'hk', 'jp']) {
-    const ref = FAMILY_REF[fam];
-    const st = idsState[fam] || { ids: [], fullScan: '' };
-    const known = new Set(st.ids);
-    const maxKnown = st.ids.reduce((a, b) => (b > a ? b : a), 0);
-    const full = !st.ids.length || !st.fullScan || dayOf(today) - dayOf(st.fullScan) >= lim('FULL_SCAN_DAYS') || env.FULL_SCAN === '1';
-    let upto = full ? Math.max(lim('SCAN_MAX_OFFSET'), maxKnown + lim('FRONTIER_AHEAD')) : maxKnown + lim('FRONTIER_AHEAD');
-    const offs = full ? range(0, upto) : [...new Set([...st.ids, ...range(maxKnown - lim('FRONTIER_BACK'), upto)])];
-    log(`${ref}：${full ? '完整掃描' : '日常更新'}，查 ${offs.length} 個編號`);
-    const res = await priceMany(http, ref, offs);
-    const map = res.map;
-    let { failed, total } = res;
-    const failedOffs = res.failedOffs;
-    for (let i = 0; i < 8; i++) {
-      let tail = 0;
-      for (const o of map.keys()) if (o >= upto - 500) tail++;
-      if (!tail) break; // 最後 500 個編號都是空的，代表已經掃到頭
-      const r2 = await priceMany(http, ref, range(upto, upto + lim('FRONTIER_AHEAD')));
-      upto += lim('FRONTIER_AHEAD');
-      for (const [k, v] of r2.map) map.set(k, v);
-      failed += r2.failed;
-      total += r2.total;
-      failedOffs.push(...r2.failedOffs);
-    }
-    if (res.unsupported || (total && failed / total > 0.05)) {
-      throw new Error(`${ref} 的價格有 ${failed}/${total} 批查詢失敗。為避免放上不完整的資料，這次不更新。`);
-    }
-    const valid = new Set(map.keys());
-    for (const o of failedOffs) if (known.has(o)) valid.add(o);
-    idsState[fam] = { ids: [...valid].sort((a, b) => a - b), fullScan: full ? today : st.fullScan };
-    famOffs[fam] = idsState[fam].ids;
-    prices[ref] = map;
-    status.sources['ids-' + fam] = { ok: true, n: valid.size, full };
-    log(`${ref}：有效商品 ${valid.size} 個`);
-  }
+  // ── 3. 先從官方清單認出一批編號（不花價格查詢的額度）──
+  const euOffs = [...eu.recs.keys()].sort((a, b) => a - b);
+  const famIds = (fam) => (fam === 'eu' ? euOffs : [...ids[fam].set].sort((a, b) => a - b));
 
-  // ── 4. 其餘各國的價格 ──
-  const tasks = [];
-  for (const fam of FAMILIES) for (const cc of countriesOf(fam)) if (!prices[cc]) tasks.push({ fam, cc });
-  let ccFailed = 0;
-  await pool(tasks, 4, async ({ fam, cc }) => {
-    const r = await priceMany(http, cc, famOffs[fam]);
-    if (r.unsupported || (r.total && r.failed / r.total > 0.05)) {
-      warn(`${cc} 的價格查詢失敗（${r.failed}/${r.total} 批），這次先不顯示這個地區`);
-      prices[cc] = null;
-      ccFailed++;
-      return;
-    }
-    prices[cc] = r.map;
-    log(`${cc}：${r.map.size} 筆價格`);
-  });
-  if (ccFailed > COUNTRIES.length / 3) throw new Error(`有 ${ccFailed} 個地區的價格查詢失敗，這次不更新。`);
-
-  // ── 5. 名稱與圖片（美洲／香港／日本）──
-  const saleOffs = {};
-  for (const fam of ['us', 'hk', 'jp']) {
-    const s = new Set();
-    for (const cc of countriesOf(fam)) {
-      const m = prices[cc];
-      if (m) for (const [o, p] of m) if (isSale(p, nowSec)) s.add(o);
-    }
-    saleOffs[fam] = s;
-  }
-  const setName = (fam, it) => {
-    const old = names[fam][it.off];
-    names[fam][it.off] = [it.name, it.img || (old && old[1]) || '', it.plat || (old && old[2]) || 1, it.zh !== undefined ? it.zh : old ? old[3] : -1];
-  };
-
-  // 5a. 香港（台灣共用）：翻官方商店的清單頁
+  // 3a. 香港／台灣：官網舊版清單（一個月讀一次就夠）與官網軟體頁（最近與即將發售的遊戲）
   {
-    let pages = 0;
-    let blocked = false;
-    let st = 0;
-    for (const listUrl of URLS.hkLists) {
-      const r = await crawlPages(
-        async (p) => {
-          const res = await http.get(listUrl(p));
-          return res.ok ? { ok: true, ...parseHkListing(res.text) } : { ok: false, status: res.status };
-        },
-        lim('HK_LIST_MAX_PAGES'),
-        (items) => items.forEach((it) => setName('hk', it)),
-      );
-      pages += r.pages;
-      if (r.blocked) {
-        blocked = true;
-        st = r.status;
-        break;
+    let legacy = 0;
+    if (!meta.hkLegacyDay || dayNum - meta.hkLegacyDay >= 30) {
+      let ok = false;
+      for (const u of URLS.hkLegacy) {
+        const res = await http.get(u);
+        if (!res.ok) continue;
+        ok = true;
+        for (const it of parseHkLegacy(res.text)) {
+          ids.hk.set.add(it.off);
+          if (!names.hk[it.off]) {
+            setName('hk', it);
+            legacy++;
+          }
+        }
+      }
+      if (ok) meta.hkLegacyDay = dayNum;
+    }
+    const res = await http.get(URLS.hkSoftware);
+    const list = res.ok ? parseHkSoftwarePage(res.text) : [];
+    for (const it of list) {
+      ids.hk.set.add(it.off);
+      setName('hk', it);
+    }
+    status.sources.hkSite = { ok: list.length > 0, n: list.length, legacy };
+  }
+
+  // 3b. 日本：商品編號還沒掃完一輪之前，先翻官方商店的特價清單，把特價中的遊戲認出來（一天最多翻一次）
+  const jpPage = (sale) => async (p) => {
+    const res = await http.get(URLS.jpList(p, sale));
+    return res.ok ? { ok: true, ...parseJpListing(res.text) } : { ok: false, status: res.status };
+  };
+  const keepJp = (items) =>
+    items.forEach((it) => {
+      setName('jp', it);
+      ids.jp.set.add(it.off);
+    });
+  const jp = { pages: 0, blocked: false, status: 0, listed: false };
+  if ((!ids.jp.passDone && meta.jpSaleDay !== dayNum) || env.JP_LIST === '1') {
+    const r = await crawlPages(jpPage(true), lim('JP_LIST_MAX_PAGES'), keepJp);
+    jp.pages += r.pages;
+    jp.blocked = r.blocked;
+    jp.status = r.status;
+    jp.listed = !r.blocked;
+    if (!r.blocked) meta.jpSaleDay = dayNum;
+  }
+
+  // ── 4. 價格 ──
+  // 價格介面查太快會被拒絕，所以慢慢查，而且每次更新有時間與次數上限。
+  // 各國價格存在狀態裡：這次來不及查的沿用上次的，下次從沒查到的地方接著查。
+  const priceHost = new URL(URLS.price).host;
+  const priceDeadline = Date.now() + lim('PRICE_MINUTES') * 60000;
+  let priceLeft = lim('PRICE_REQUESTS');
+  const canGo = () => priceLeft > 0 && Date.now() < priceDeadline && !http.tripped(priceHost);
+  const take = () => {
+    if (!canGo()) return false;
+    priceLeft--;
+    return true;
+  };
+  async function refresh(cc, offs, found) {
+    const m = prices[cc];
+    return priceMany(http, cc, offs, {
+      take,
+      onBatch: (batch, recs) => {
+        const got = new Map(recs.map((x) => [x.off, x]));
+        for (const o of batch) {
+          const p = got.get(o);
+          if (p && found) found.add(o); // 有價格紀錄就是有效的編號
+          if (p && p.st === 'onsale') m.set(o, { ...p, day: dayNum });
+          else m.delete(o);
+        }
+      },
+    });
+  }
+  // 不是因為時間到或被限速，而是真的有一堆查詢失敗
+  const hardFail = (r) => r.unsupported || (!r.stopped && r.total > 0 && r.failed / r.total > 0.05);
+  let ccFailed = 0;
+  const priceStat = {};
+  const note = (cc, r) => {
+    const t = (priceStat[cc] ||= { asked: 0, done: 0 });
+    t.asked += r.total;
+    t.done += r.done;
+  };
+  // 參考國（英、港、日、美）：這個家族所有已知編號都重查一次
+  async function refFull(fam) {
+    const ref = FAMILY_REF[fam];
+    const r = await refresh(ref, famIds(fam), fam === 'eu' ? null : ids[fam].set);
+    note(ref, r);
+    if (hardFail(r)) throw new Error(`${ref} 的價格有 ${r.failed}/${r.total} 批查詢失敗。為避免放上不完整的資料，這次不更新。`);
+    return r;
+  }
+  // 其他國家：查指定的編號，失敗太多就留言並沿用上次的資料
+  async function refreshOther(cc, offs) {
+    const r = await refresh(cc, offs);
+    note(cc, r);
+    if (hardFail(r)) {
+      warn(`${cc} 的價格查詢失敗（${r.failed}/${r.total} 批），這個地區先沿用上次的資料`);
+      ccFailed++;
+    }
+    return r;
+  }
+  // 用價格介面掃出有效的商品編號。一輪掃不完就記住位置，下次接著掃；掃完一輪後平常只看最新編號附近。
+  const scanInfo = {};
+  async function discover(fam) {
+    const ref = FAMILY_REF[fam];
+    const st = ids[fam];
+    const maxKnown = () => {
+      let m = 0;
+      for (const o of st.set) if (o > m) m = o;
+      return m;
+    };
+    const tailHit = (to) => {
+      for (const o of st.set) if (o >= to - 500) return true;
+      return false;
+    };
+    const expired = st.passDone && dayNum - dayOf(st.passDone) >= lim('FULL_SCAN_DAYS');
+    let started = false;
+    if (st.cursor === null && (!st.passDone || expired || env.FULL_SCAN === '1')) {
+      st.cursor = 0;
+      st.hi = Math.max(lim('SCAN_MAX_OFFSET'), maxKnown() + lim('FRONTIER_AHEAD'));
+      st.ext = 0;
+      started = true;
+    }
+    const full = st.cursor !== null;
+    // 別的家族已經認領的編號不會是這個家族的，跳過不查
+    const others = new Set();
+    for (const f of FAMILIES) if (f !== fam) for (const o of f === 'eu' ? euOffs : ids[f].set) others.add(o);
+    if (full) {
+      while (canGo()) {
+        if (st.cursor >= st.hi) {
+          if (tailHit(st.hi) && st.ext < 10) {
+            st.hi += lim('FRONTIER_AHEAD'); // 終點附近還有東西，再往後掃一段
+            st.ext++;
+            continue;
+          }
+          st.cursor = null; // 這一輪掃完了
+          st.passDone = today;
+          break;
+        }
+        const end = Math.min(st.hi, st.cursor + 500); // 一小段一小段掃，額度快用完時也還能往前推進
+        const r = await refresh(ref, range(st.cursor, end).filter((o) => !others.has(o)), st.set);
+        note(ref, r);
+        if (r.failed || r.stopped) break; // 這一段沒查完整，下次從這一段的開頭再來
+        st.cursor = end;
+      }
+    } else {
+      let from = Math.max(0, maxKnown() - lim('FRONTIER_BACK'));
+      let to = maxKnown() + lim('FRONTIER_AHEAD');
+      for (let i = 0; i < 4 && canGo(); i++) {
+        const r = await refresh(ref, range(from, to).filter((o) => !others.has(o) && !st.set.has(o)), st.set);
+        note(ref, r);
+        if (r.failed || r.stopped || !tailHit(to)) break;
+        from = to;
+        to += lim('FRONTIER_AHEAD');
       }
     }
-    const missing = [...saleOffs.hk].filter((o) => !names.hk[o]);
-    let looked = 0;
-    if (!blocked) {
-      await pool(missing.slice(0, lim('ITEM_LOOKUPS')), 2, async (o) => {
-        const res = await http.get(URLS.hkItem(BASE + o));
-        const it = res.ok ? parseHkProduct(res.text) : null;
-        if (it) {
-          setName('hk', { off: o, ...it });
-          looked++;
+    scanInfo[fam] = { full, started, done: st.cursor === null, at: st.cursor, hi: st.hi };
+    status.sources['ids-' + fam] = { ok: true, n: st.set.size, full, done: st.cursor === null };
+    log(`${ref}：有效商品 ${st.set.size} 個${st.cursor === null ? '' : `（編號掃到 ${st.cursor}／${st.hi}，下次接著掃）`}`);
+  }
+  const onSaleIn = (cc) => {
+    const out = [];
+    for (const [o, p] of prices[cc]) if (isSale(p, nowSec)) out.push(o);
+    return out.sort((a, b) => a - b);
+  };
+
+  // 4a. 歐洲參考國；香港（含掃編號）與台灣；日本；美國（含掃編號）
+  await refFull('eu');
+  log(`GB：${prices.GB.size} 筆價格`);
+  await refFull('hk');
+  await discover('hk');
+  await refreshOther('TW', famIds('hk'));
+  await refFull('jp');
+  await refFull('us');
+  await discover('us');
+  // 4b. 其餘國家：先查「同家族參考國正在特價」的那些（同一檔特價通常各國一起辦）
+  const others = [];
+  for (const fam of FAMILIES) for (const cc of countriesOf(fam)) if (cc !== FAMILY_REF[fam] && cc !== 'TW') others.push({ fam, cc });
+  for (const { fam, cc } of others) {
+    if (!canGo()) break;
+    await refreshOther(cc, onSaleIn(FAMILY_REF[fam]));
+  }
+  // 4c. 各國輪流把還沒查過、或隔比較久的價格補上。第一輪盡量補完，之後每次各補四分之一。
+  meta.rot = meta.rot || {};
+  meta.rotDone = meta.rotDone || {};
+  for (const t of others) {
+    t.offs = famIds(t.fam);
+    t.quota = meta.rotDone[t.cc] ? Math.ceil(t.offs.length / 4) : t.offs.length;
+    t.count = 0;
+    t.stop = !t.offs.length;
+  }
+  async function rotate(rounds) {
+    for (let n = 0, moved = true; n < rounds && moved && canGo(); n++) {
+      moved = false;
+      for (const t of others) {
+        if (t.stop || !canGo()) continue;
+        let i = meta.rot[t.cc] || 0;
+        if (i >= t.offs.length) i = 0;
+        const slice = t.offs.slice(i, i + Math.min(2000, t.quota - t.count));
+        const r = await refreshOther(t.cc, slice);
+        if (r.failed || r.stopped) {
+          t.stop = true;
+          continue;
         }
-      });
-    } else warn(`香港商店的清單頁讀不到（HTTP ${st}），香港與台灣這次只會顯示先前已認得的遊戲`);
-    status.sources.hk = { ok: !blocked, pages, known: Object.keys(names.hk).length, missing: [...saleOffs.hk].filter((o) => !names.hk[o]).length, looked };
+        t.count += slice.length;
+        if (i + slice.length >= t.offs.length) {
+          meta.rot[t.cc] = 0;
+          meta.rotDone[t.cc] = true;
+        } else meta.rot[t.cc] = i + slice.length;
+        if (t.count >= t.quota) t.stop = true;
+        moved = true;
+      }
+    }
+  }
+  await rotate(1);
+  // 4d. 日本的編號掃描（日本特價中的遊戲已經從商店清單認得，所以排後面），掃完再把剩下的時間拿去補各國價格
+  await discover('jp');
+  await rotate(Infinity);
+  if (ccFailed > COUNTRIES.length / 3) throw new Error(`有 ${ccFailed} 個地區的價格查詢失敗，這次不更新。`);
+  if (!COUNTRIES.some((c) => prices[c.cc].size)) throw new Error('這次完全查不到價格，不更新。');
+  for (const c of COUNTRIES) log(`${c.cc}：${prices[c.cc].size} 筆價格${priceStat[c.cc] ? `（這次查了 ${priceStat[c.cc].done}/${priceStat[c.cc].asked} 批）` : '（這次沒輪到）'}`);
+  const filling = [];
+  for (const fam of ['hk', 'us', 'jp']) if (scanInfo[fam] && !scanInfo[fam].done) filling.push(`${FAMILY_REF[fam]} 的商品編號掃到 ${Math.round((100 * scanInfo[fam].at) / scanInfo[fam].hi)}%`);
+  const notYet = others.filter((t) => !meta.rotDone[t.cc]).map((t) => t.cc);
+  if (notYet.length) filling.push(`${notYet.length} 個地區的定價還沒全部查過（${notYet.slice(0, 6).join('、')}${notYet.length > 6 ? '…' : ''}）`);
+  if (http.tripped(priceHost)) warn('價格介面這次一直拒絕連線，只更新了一部分');
+  status.notes = filling.length ? ['資料還在補齊中，之後幾次更新會陸續補上：' + filling.join('；')] : [];
+  status.price = { left: priceLeft, timeUp: Date.now() >= priceDeadline, tripped: http.tripped(priceHost) };
+
+  // ── 5. 名稱與圖片（美洲／香港／日本）──
+  const nameDeadline = Date.now() + lim('NAME_MINUTES') * 60000;
+  const nameTime = () => Date.now() < nameDeadline;
+  const priced = (fam, off) => countriesOf(fam).some((cc) => prices[cc].has(off));
+  const saleOffs = {};
+  for (const fam of ['us', 'hk', 'jp']) {
+    const sset = new Set();
+    for (const cc of countriesOf(fam)) for (const [o, p] of prices[cc]) if (isSale(p, nowSec)) sset.add(o);
+    saleOffs[fam] = sset;
+  }
+
+  // 5a. 香港（台灣共用）：逐一讀官方商品頁。特價中的優先，其次是還沒有圖片的，再來是沒特價的。
+  {
+    const nm = names.hk;
+    const todo = (o) => !(hkMiss[o] && dayNum - hkMiss[o] < 14);
+    const sale = [...saleOffs.hk].sort((a, b) => a - b);
+    const rest = famIds('hk').filter((o) => !saleOffs.hk.has(o) && priced('hk', o));
+    const cand = [
+      ...sale.filter((o) => !nm[o] && todo(o)),
+      ...sale.filter((o) => nm[o] && !nm[o][1] && todo(o)),
+      ...rest.filter((o) => !nm[o] && todo(o)),
+      ...rest.filter((o) => nm[o] && !nm[o][1] && todo(o)),
+    ].slice(0, lim('HK_TITLE_LOOKUPS'));
+    let looked = 0;
+    let fails = 0;
+    let blocked = false;
+    let lastStatus = 0;
+    await pool(cand, 3, async (o) => {
+      if (blocked || !nameTime()) return;
+      const res = await http.get(URLS.hkTitle(BASE + o));
+      const it = res.ok ? parseHkTitlePage(res.text) : null;
+      if (it) {
+        setName('hk', { off: o, ...it });
+        looked++;
+        return;
+      }
+      fails++;
+      lastStatus = res.status;
+      if (res.status === 404 || res.ok) hkMiss[o] = dayNum; // 沒有這個商品頁，兩週內不重查
+      else if (res.blocked || (looked === 0 && fails >= 25)) blocked = true;
+    });
+    if (blocked) warn(`香港／台灣的官方商品頁讀不到（HTTP ${lastStatus}），這兩區這次只會顯示先前已認得的遊戲`);
+    const missing = sale.filter((o) => !nm[o]).length;
+    if (missing) status.notes.push(`香港／台灣還有 ${missing} 款特價中的遊戲沒認出名稱，暫時不會列出，之後幾次更新會補上`);
+    status.sources.hk = { ok: !blocked, known: Object.keys(nm).length, missing, looked };
   }
 
   // 5b. 日本：缺得多時翻「セール中」清單，其餘逐一查商品頁
   {
     let missing = [...saleOffs.jp].filter((o) => !names.jp[o]);
-    let pages = 0;
-    let blocked = false;
-    let st = 0;
-    const jpPage = (sale) => async (p) => {
-      const res = await http.get(URLS.jpList(p, sale));
-      return res.ok ? { ok: true, ...parseJpListing(res.text) } : { ok: false, status: res.status };
-    };
-    const keep = (items) => items.forEach((it) => setName('jp', it));
-    if (missing.length >= lim('JP_LIST_MIN_MISSING') || env.JP_LIST === '1') {
-      const r = await crawlPages(jpPage(true), lim('JP_LIST_MAX_PAGES'), keep);
-      pages = r.pages;
-      blocked = r.blocked;
-      st = r.status;
+    if (!jp.blocked && !jp.listed && (missing.length >= lim('JP_LIST_MIN_MISSING') || env.JP_LIST === '1')) {
+      const r = await crawlPages(jpPage(true), lim('JP_LIST_MAX_PAGES'), keepJp);
+      jp.pages += r.pages;
+      jp.blocked = r.blocked;
+      jp.status = r.status;
+      if (!r.blocked) meta.jpSaleDay = dayNum;
     }
-    if (!blocked && lim('JP_CATALOG_PAGES') > 0) {
+    if (!jp.blocked && lim('JP_CATALOG_PAGES') > 0 && nameTime()) {
       // 全部遊戲的清單太長（上千頁），每次只接著翻一段，翻到底再從頭來
       const start = meta.jpCursor > 0 ? meta.jpCursor : 1;
-      const r = await crawlPages(jpPage(false), lim('JP_CATALOG_PAGES'), keep, start);
-      pages += r.pages;
+      const r = await crawlPages(jpPage(false), lim('JP_CATALOG_PAGES'), keepJp, start);
+      jp.pages += r.pages;
       if (r.blocked) {
-        blocked = true;
-        st = r.status;
+        jp.blocked = true;
+        jp.status = r.status;
       } else meta.jpCursor = r.ended ? 1 : start + r.pages;
     }
     missing = [...saleOffs.jp].filter((o) => !names.jp[o]);
     let looked = 0;
-    if (!blocked) {
+    if (!jp.blocked) {
       await pool(missing.slice(0, lim('ITEM_LOOKUPS')), 2, async (o) => {
+        if (!nameTime()) return;
         const res = await http.get(URLS.jpItem(BASE + o));
         const it = res.ok ? parseJpProduct(res.text) : null;
         if (it) {
@@ -251,8 +455,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
           looked++;
         }
       });
-    } else warn(`日本商店的清單頁讀不到（HTTP ${st}），日本這次只會顯示先前已認得的遊戲`);
-    status.sources.jp = { ok: !blocked, pages, known: Object.keys(names.jp).length, missing: [...saleOffs.jp].filter((o) => !names.jp[o]).length, looked };
+    } else warn(`日本商店的清單頁讀不到（HTTP ${jp.status}），日本這次只會顯示先前已認得的遊戲`);
+    status.sources.jp = { ok: !jp.blocked, pages: jp.pages, known: Object.keys(names.jp).length, missing: [...saleOffs.jp].filter((o) => !names.jp[o]).length, looked };
   }
 
   // 5c. 美洲：順著官方轉址，從商品網址反推名稱；對不到歐版的再讀商品頁補正式名稱與圖片
@@ -260,13 +464,13 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     const nm = names.us;
     // 特價中的優先查，其餘有效商品排後面，每次查到上限為止（幾次之後就會全部認得）
     const todo = (o) => !nm[o] && !(usMiss[o] && dayNum - usMiss[o] < 14);
-    const cand = [...[...saleOffs.us].filter(todo), ...famOffs.us.filter((o) => !saleOffs.us.has(o) && todo(o))].slice(0, lim('US_RESOLVE'));
+    const cand = [...[...saleOffs.us].filter(todo), ...famIds('us').filter((o) => !saleOffs.us.has(o) && priced('us', o) && todo(o))].slice(0, lim('US_RESOLVE'));
     let ok = 0;
     let fails = 0;
     let blocked = false;
     let lastStatus = 0;
     await pool(cand, 6, async (o) => {
-      if (blocked) return;
+      if (blocked || !nameTime()) return;
       const r = await resolveUsSlug(http, BASE + o);
       if (r.slug) {
         const n = nameFromSlug(r.slug);
@@ -290,6 +494,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     const needPage = [...saleOffs.us].filter((o) => nm[o] && nm[o][4] && !nm[o][5] && !linked(nm[o][0])).slice(0, blocked ? 0 : lim('US_PAGE_LOOKUPS'));
     let looked = 0;
     await pool(needPage, 2, async (o) => {
+      if (!nameTime()) return;
       const res = await http.get(URLS.usProduct(nm[o][4]));
       const it = res.ok ? parseUsProduct(res.text) : null;
       if (it) {
@@ -301,7 +506,6 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   }
 
   // ── 6. 跨區配對 ──
-  const priced = (fam, off) => countriesOf(fam).some((cc) => prices[cc] && prices[cc].has(off));
   const recsByFam = { eu: [], us: [], hk: [], jp: [] };
   for (const r of eu.recs.values()) if (priced('eu', r.off)) recsByFam.eu.push({ fam: 'eu', ...r });
   for (const fam of ['us', 'hk', 'jp']) {
@@ -408,7 +612,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     rates,
     ratesDate: meta.ratesDate,
     shards: N,
-    countries: COUNTRIES.map((c) => ({ cc: c.cc, name: c.name, cur: c.cur, fam: c.fam, lang: c.lang, n: saleLists[c.cc].length, ok: !!prices[c.cc] })),
+    countries: COUNTRIES.map((c) => ({ cc: c.cc, name: c.name, cur: c.cur, fam: c.fam, lang: c.lang, n: saleLists[c.cc].length, ok: prices[c.cc].size > 0 })),
     games: search.length,
     linked: linkedGroups,
     status,
@@ -417,10 +621,16 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
 
   // ── 9. 存回狀態，下次接著用 ──
   await writeJson(S('meta.json'), meta);
-  await writeJson(S('ids.json'), idsState);
+  const idsOut = {};
+  for (const fam of ['us', 'hk', 'jp']) idsOut[fam] = { ids: famIds(fam), cursor: ids[fam].cursor, hi: ids[fam].hi, ext: ids[fam].ext, passDone: ids[fam].passDone };
+  await writeJson(S('ids.json'), idsOut);
   for (const fam of ['us', 'hk', 'jp']) await writeJson(S(`names-${fam}.json`), names[fam]);
   await writeJson(S('us-miss.json'), usMiss);
-  for (const c of COUNTRIES) if (prices[c.cc]) await writeJson(S(`hist-${c.cc}.json`), hist[c.cc]);
+  await writeJson(S('hk-miss.json'), hkMiss);
+  for (const c of COUNTRIES) {
+    await writeJson(S(`prices-${c.cc}.json`), dumpPrices(prices[c.cc]));
+    await writeJson(S(`hist-${c.cc}.json`), hist[c.cc]);
+  }
 
   return outMeta;
 }

@@ -113,8 +113,8 @@ const START = { eu: 100, us: 5000, hk: 9000, jp: 12000 };
 const STEP = { eu: 13, us: 11, hk: 7, jp: 9 };
 
 // opts：now（模擬的現在時間）、saleSeed（換一個數字就換一批特價）、deeper（特價再打幾折，用來測史低）、
-//       block（要模擬連不上的網站清單）、priceFailRate（價格介面失敗比例）
-export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block = [], priceFailRate = 0 } = {}) {
+//       block（要模擬連不上的網站清單）、priceFailRate（價格介面失敗比例）、priceBlockAfter（價格介面查幾次之後開始回 403）
+export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block = [], priceFailRate = 0, priceBlockAfter = 0 } = {}) {
   const nowSec = Math.floor(now.getTime() / 1000);
   const games = GAMES.map((g, i) => {
     const [en, zh, ja, plat, usd, zhOk, flags] = g;
@@ -197,6 +197,12 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
     return `<!DOCTYPE html><html><head><title>セール中ソフト | Nintendo Store</title></head><body><div id="app"></div><script id="mobify-data" type="application/json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script></body></html>`;
   }
 
+  // 香港／台灣共用編號的官方商品頁與香港官網軟體頁（依實際頁面的結構）
+  const hkGames = games.filter((g) => g.ids.hk !== undefined);
+  const eshopImg = (g) => `https://img-eshop.cdn.nintendo.net/i/${g.hash}.jpg`;
+  const hkTitleHtml = (g) => `<!DOCTYPE html><html lang="zh"><head><title>${esc(g.zh)}｜下載版軟體｜任天堂</title><meta name="description" content="說明"/><meta name="search.name" content="${esc(g.zh)}"/><meta name="search.platform" content="${g.plat === 2 ? 'BEE' : 'HAC'}"/><meta name="search.publisher" content="Nintendo"/><meta name="search.thumbnail" content="${eshopImg(g)}"/><meta property="og:image" content="${eshopImg(g)}"/></head><body><dl><dt>平台</dt><dd>${g.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch'}</dd><dt>類型</dt><dd>動作</dd><dt>對應語言</dt><dd><span>日文</span>, <span>英文</span>${g.zhOk ? ', <span>中文 (簡體字)</span>, <span>中文 (繁體字)</span>' : ''}</dd></dl><p>若要使用保管儲存資料服務，必須加入 Nintendo Switch Online。</p></body></html>`;
+  const hkUnitHtml = (g) => `<div class="ncmn-grid__col"><div class="ncmn-softUnit ncmn-softUnit--list"><a href="https://ec.nintendo.com/HK/zh/titles/${BASE + g.ids.hk}" class="ncmn-u-linkbox"><div class="ncmn-softUnit__thumb"><div class="ncmn-thumb" style="background-image:url(https://images.ctfassets.net/o5v89n4kg6h4/${BASE + g.ids.hk}ff/f266/${g.hash}.jpg?w=400&amp;fm=webp)"></div></div><div class="ncmn-softUnit__main"><div class="ncmn-softUnit__name">${esc(g.zh)}</div></div><div class="ncmn-softUnit__status"><div class="ncmn-softUnit__sub"><div class="ncmn-softUnit__hardware">${g.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch'}</div><div class="ncmn-softUnit__release">2026.12.24</div></div>${g.zhOk ? '<div class="ncmn-softUnit__icon"><div class="ncmn-softUnit__language"><img src="/hk/assets/img/support_cn_tc.svg" alt="對應中文"/></div></div>' : ''}</div></a></div></div>`;
+
   const calls = {};
   const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
   const html = (s, status = 200) => new Response(s, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
@@ -210,6 +216,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
     if (u.host === 'api.ec.nintendo.com') {
       priceCalls++;
       if (priceFailRate && (priceCalls * 7919) % 100 < priceFailRate * 100) return json({ error: 'busy' }, 503);
+      if (priceBlockAfter && priceCalls > priceBlockAfter) return html('<html><body>Access Denied</body></html>', 403);
       const cc = u.searchParams.get('country');
       if (!PRICE[cc]) return json({ error: { code: 'not_found' } }, 404);
       const ids = u.searchParams.get('ids').split(',').map(Number);
@@ -242,12 +249,20 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
       return html('not found', 404);
     }
     if (u.host === 'ec.nintendo.com') {
+      const hk = u.pathname.match(/^\/HK\/zh\/titles\/(7001\d{10})$/);
+      if (hk) {
+        const g = byFamOff.hk.get(Number(hk[1]) - BASE);
+        if (!g) return html('<html><head><title>找不到指定的頁面。｜任天堂</title></head><body></body></html>', 404);
+        return html(hkTitleHtml(g));
+      }
       const m = u.pathname.match(/^\/US\/en\/titles\/(7001\d{10})$/);
       const g = m && byFamOff.us.get(Number(m[1]) - BASE);
       if (!g) return html('not found', 404);
       return new Response(null, { status: 302, headers: { location: `https://www.nintendo.com/us/store/products/${slugify(g.en)}-switch${g.plat === 2 ? '-2' : ''}/` } });
     }
     if (u.host === 'www.nintendo.com') {
+      if (u.pathname === '/hk/software/switch') return html(`<html><body><div class="ncmn-grid">${hkGames.slice(0, 6).map(hkUnitHtml).join('')}</div></body></html>`);
+      if (/^\/(tw|hk)\/data\/json\/switch_software\.json$/.test(u.pathname)) return json(hkGames.slice(4, 12).map((g) => ({ release_date: '2022.6.24', title: g.zh, media: 'eshop', lang: g.zhOk ? 'CN' : 'JP', thumb_img: `${BASE + g.ids.hk}.jpeg`, link: `https://store.nintendo.com.hk/${BASE + g.ids.hk}`, platform: 'Nintendo Switch' })).concat([{ title: '只有盒裝版', media: 'package', lang: 'CN', link: '/switch/x/store/' }]));
       const m = u.pathname.match(/^\/us\/store\/products\/([a-z0-9-]+)\/$/);
       const g = m && games.find((x) => x.en && `${slugify(x.en)}-switch${x.plat === 2 ? '-2' : ''}` === m[1]);
       if (!g) return html('not found', 404);

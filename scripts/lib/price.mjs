@@ -27,29 +27,39 @@ export function isSale(p, nowSec) {
 // 現在實際要付的價格
 export const effPrice = (p, nowSec) => (isSale(p, nowSec) ? p.sale : p.reg);
 
-// 查一批商品在某國的價格。回傳 { map: Map(offset → 價格), failed: 失敗批數, total: 總批數, failedOffs }
-export async function priceMany(http, cc, offs, { onProgress } = {}) {
+// 查一批商品在某國的價格。
+// take()：每送一個請求前先問一次，回傳 false 表示額度或時間用完了，就此停手。
+// onBatch(批次裡的編號, 這批查到的價格)：每成功一批就呼叫一次。
+// 回傳 { map, failed, total, done, failedOffs, unsupported, stopped }
+export async function priceMany(http, cc, offs, { take = () => true, onBatch } = {}) {
   const map = new Map();
   const failedOffs = [];
   const batches = chunk(offs, 50);
   let failed = 0;
   let done = 0;
   let unsupported = false;
-  await pool(batches, 12, async (batch) => {
-    if (unsupported) return;
+  let stopped = false;
+  await pool(batches, 4, async (batch) => {
+    if (unsupported || stopped) return;
+    if (!take()) {
+      stopped = true;
+      return;
+    }
     const url = `${URLS.price}?country=${cc}&lang=en&ids=${batch.map((o) => BASE + o).join(',')}`;
     const r = await http.getJson(url);
-    done++;
-    if (onProgress && done % 200 === 0) onProgress(done, batches.length);
     if (!r.ok || !r.json) {
       failed++;
       failedOffs.push(...batch);
       if (r.status === 404) unsupported = true; // 這個國家代碼不支援
+      if (r.blocked) stopped = true; // 被限速或被擋，不再送
       return;
     }
-    for (const rec of parsePrices(r.json)) map.set(rec.off, rec);
+    done++;
+    const recs = parsePrices(r.json);
+    for (const rec of recs) map.set(rec.off, rec);
+    if (onBatch) onBatch(batch, recs);
   });
-  return { map, failed, total: batches.length, failedOffs, unsupported };
+  return { map, failed, total: batches.length, done, failedOffs, unsupported, stopped };
 }
 
 export const range = (from, to) => {

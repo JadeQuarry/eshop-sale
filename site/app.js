@@ -84,6 +84,8 @@
     e: (r) => 'https://www.nintendo.com/eu/media/images/' + r,
     j: (r) => 'https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/-/Sites-all-master-catalog/ja_JP/' + r + '?sw=240',
     h: (r) => 'https://store.nintendo.com.hk/media/catalog/product/' + r,
+    n: (r) => 'https://img-eshop.cdn.nintendo.net/i/' + r + '?w=240',
+    c: (r) => 'https://images.ctfassets.net/o5v89n4kg6h4/' + r + '?w=240&fm=webp',
     u: (r) => 'https://assets.nintendo.com/image/upload/c_fill,w_240/q_auto/f_auto/' + r,
   };
   function imgUrl(p) {
@@ -444,7 +446,7 @@
   // ───────── 說明 ─────────
   function renderAbout() {
     const m = S.meta;
-    const warn = (m.status && m.status.warnings) || [];
+    const warn = [...((m.status && m.status.notes) || []), ...((m.status && m.status.warnings) || [])];
     $('#view').replaceChildren(h('div', { class: 'prose' },
       h('section', null, h('h2', null, '這是什麼'),
         h('p', null, '查看任天堂 eShop 各地區的特價，並把同一款遊戲在不同地區的價格換算成新台幣比一比。這是個人使用的非官方工具，與任天堂無關，價格一律以商店實際顯示為準。')),

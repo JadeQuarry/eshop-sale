@@ -4,7 +4,7 @@
 import { BASE, URLS, HOST_LIMITS, USER_AGENT } from './lib/config.mjs';
 import { createHttp } from './lib/http.mjs';
 import { parsePrices } from './lib/price.mjs';
-import { parseEuDoc, parseJpListing, parseJpProduct, parseHkListing, parseHkProduct, resolveUsSlug, parseUsProduct, getRates } from './lib/sources.mjs';
+import { parseEuDoc, parseJpListing, parseJpProduct, parseHkTitlePage, parseHkSoftwarePage, parseHkLegacy, resolveUsSlug, parseUsProduct, getRates } from './lib/sources.mjs';
 
 const http = createHttp({ userAgent: USER_AGENT, hosts: HOST_LIMITS, retries: 1 });
 const results = [];
@@ -61,15 +61,12 @@ await check('日本商店：特價清單第 1 頁', async () => {
 await check('日本商店：全部清單第 2 頁', () => page(URLS.jpList(2, false), parseJpListing, (o) => ({ ok: o.items.length > 0, note: `${o.items.length} 款；第一款 ${JSON.stringify(o.items[0] || null)}` })));
 await check('日本商店：商品頁', () => page(URLS.jpItem(BASE + (jpFirst ? jpFirst.off : 102604)), parseJpProduct, (o) => ({ ok: !!o, note: JSON.stringify(o) })));
 
-let hkFirst = null;
-for (let i = 0; i < URLS.hkLists.length; i++) {
-  await check(`香港商店：清單 ${i + 1} 第 1 頁`, async () => {
-    const r = await page(URLS.hkLists[i](1), parseHkListing, (o) => ({ ok: o.items.length > 0, note: `${o.items.length} 款；第一款 ${JSON.stringify(o.items[0] || null)}` }));
-    if (!hkFirst && r.out && r.out.items[0]) hkFirst = r.out.items[0];
-    return r;
-  });
+// 香港／台灣：官方商品頁、官網軟體頁、官網舊版清單。（store.nintendo.com.hk 對 GitHub 的主機有防機器人檢查，不使用。）
+await check('香港／台灣：官方商品頁', () => page(URLS.hkTitle(BASE + 50752), parseHkTitlePage, (o) => ({ ok: !!o, note: JSON.stringify(o) })));
+await check('香港官網：軟體頁', () => page(URLS.hkSoftware, parseHkSoftwarePage, (o) => ({ ok: o.length > 0, note: `${o.length} 款；第一款 ${JSON.stringify(o[0] || null)}` })));
+for (const u of URLS.hkLegacy) {
+  await check('香港／台灣官網：舊版清單 ' + u.split('/')[3], () => page(u, parseHkLegacy, (o) => ({ ok: o.length > 0, note: `${o.length} 款；第一款 ${JSON.stringify(o[0] || null)}` })));
 }
-await check('香港商店：商品頁', () => page(URLS.hkItem(BASE + (hkFirst ? hkFirst.off : 111456)), parseHkProduct, (o) => ({ ok: !!o, note: JSON.stringify(o) })));
 
 let slug = '';
 await check('美區：商品編號 → 商品網址', async () => {

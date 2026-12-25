@@ -9,7 +9,7 @@ import { run } from '../fetch.mjs';
 import { createWorld, GAMES } from './mockworld.mjs';
 import { BASE } from '../lib/config.mjs';
 import { norm, latinTitle, splitEdition, imgHash, buildGroups } from '../lib/match.mjs';
-import { parseHkListing, parseJpListing, parseJpProduct, parseHkProduct, parseUsProduct, nameFromSlug, slugFromText, parseEuDoc, decodeEntities } from '../lib/sources.mjs';
+import { parseHkListing, parseJpListing, parseJpProduct, parseHkProduct, parseUsProduct, nameFromSlug, slugFromText, parseEuDoc, decodeEntities, parseHkTitlePage, parseHkSoftwarePage, parseHkLegacy } from '../lib/sources.mjs';
 import { parsePrices, isSale } from '../lib/price.mjs';
 
 const aliases = JSON.parse(await fs.readFile(new URL('../aliases.json', import.meta.url), 'utf8'));
@@ -161,11 +161,10 @@ test('完整流程：第一次執行', async () => {
     assert.equal(start, g.sale.tw.start);
     assert.equal(plat, g.plat);
     assert.equal(lw, 0, '剛開始追蹤時不該標史低');
-    assert.ok(img.startsWith('h:'), '圖片網址應壓縮成短代碼');
+    assert.ok(/^[nc]:/.test(img), '圖片網址應壓縮成短代碼');
     assert.ok(/^[euhj][0-9a-z]+$/.test(key));
-    // 有配到歐版資料（代碼 e 開頭）且歐版標示有中文 → 1；只憑中文商品名推定 → 2
-    const han = /[\u3400-\u9fff]/.test(g.zh);
-    assert.equal(z, key.startsWith('e') && g.zhOk ? 1 : han ? 2 : 0, g.en);
+    // 香港／台灣的官方商品頁有列對應語言，直接以它為準
+    assert.equal(z, g.zhOk ? 1 : 0, g.en);
   }
   assert.equal(tw.items.length, world.games.filter((g) => g.tw && g.sale.tw).length);
 
@@ -213,7 +212,11 @@ test('完整流程：第一次執行', async () => {
 
   // 狀態有存下來
   const ids = await readJson(path.join(dirs.stateDir, 'ids.json'));
-  assert.equal(ids.us.fullScan, '2026-12-24');
+  assert.equal(ids.us.passDone, '2026-12-24');
+  assert.equal(ids.us.cursor, null, '編號掃完一輪後不該留下進行中的位置');
+  assert.deepEqual(meta.status.notes, [], '一次就查完時不該出現「補齊中」的說明');
+  const twState = await readJson(path.join(dirs.stateDir, 'prices-TW.json'));
+  assert.equal(Object.keys(twState).length, world.games.filter((g) => g.tw).length, '各國價格要存進狀態，下次才能接著用');
   assert.equal(ids.jp.ids.length, GAMES.length);
   const search = await readJson(path.join(dirs.outDir, 'search.json'));
   assert.ok(search.some((r) => r[1] === '薩爾達傳說 王國之淚' && r[2] === 'The Legend of Zelda: Tears of the Kingdom'));
@@ -251,7 +254,7 @@ test('完整流程：隔天只做日常更新，20 天後更低價會標史低',
 
 test('容錯：商店網站擋連線時照樣完成，並留下說明', async () => {
   const now = new Date('2026-12-24T12:00:00Z');
-  const world = createWorld({ now, block: ['store.nintendo.com.hk', 'store-jp.nintendo.com', 'ec.nintendo.com'] });
+  const world = createWorld({ now, block: ['store-jp.nintendo.com', 'ec.nintendo.com', 'www.nintendo.com'] });
   const dirs = await tmpDirs();
   const meta = await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
   assert.equal(meta.status.warnings.length, 3);
@@ -259,7 +262,8 @@ test('容錯：商店網站擋連線時照樣完成，並留下說明', async ()
   assert.equal(meta.countries.find((c) => c.cc === 'HK').n, 0);
   assert.equal(meta.countries.find((c) => c.cc === 'JP').n, 0);
   assert.ok(world.calls['ec.nintendo.com'] <= 40, '被擋時要盡早停手，不要一直重試');
-  assert.ok(world.calls['store.nintendo.com.hk'] <= 6);
+  assert.ok(world.calls['www.nintendo.com'] <= 8, '官網被擋時也要盡早停手');
+  assert.equal(world.calls['store.nintendo.com.hk'] || 0, 0, '香港商店有防機器人檢查，不該去連');
 });
 
 test('容錯：價格介面大量失敗時整次放棄，不輸出不完整資料', async () => {
@@ -268,4 +272,88 @@ test('容錯：價格介面大量失敗時整次放棄，不輸出不完整資�
   const dirs = await tmpDirs();
   await assert.rejects(() => run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV }), /查詢失敗/);
   await assert.rejects(() => fs.access(path.join(dirs.outDir, 'meta.json')), '失敗時不應寫出資料');
+});
+
+test('香港／台灣官方來源的解析（依實測到的結構）', () => {
+  const page = '<html><head><title>超級瑪利歐銀河｜下載版軟體｜任天堂</title><meta name="search.name" content="超級瑪利歐銀河"/><meta name="search.platform" content="HAC"/><meta name="search.thumbnail" content="https://img-eshop.cdn.nintendo.net/i/a4b83fe878411b7bf7c156155ce84a709c5c64fd1626a5176ee1bdcbae0924aa.jpg"/></head><body><div>平台</div><div>Nintendo Switch</div><div>對應語言</div><div><span>日文</span>, <span>英文</span>, <span>中文 (繁體字)</span></div><p>若要使用保管儲存資料服務</p></body></html>';
+  assert.deepEqual(parseHkTitlePage(page), { name: '超級瑪利歐銀河', img: 'https://img-eshop.cdn.nintendo.net/i/a4b83fe878411b7bf7c156155ce84a709c5c64fd1626a5176ee1bdcbae0924aa.jpg', plat: 1, zh: 1 });
+  assert.equal(parseHkTitlePage(page.replace(', <span>中文 (繁體字)</span>', '').replace('"HAC"', '"BEE"')).zh, 0);
+  assert.equal(parseHkTitlePage(page.replace('"HAC"', '"BEE"')).plat, 2);
+  assert.equal(parseHkTitlePage('<html><head><title>找不到指定的頁面。｜任天堂</title></head><body></body></html>'), null, '找不到頁面時不能把頁面標題當成遊戲名稱');
+  assert.equal(parseHkTitlePage('<html><head><title>任天堂</title></head><body></body></html>'), null);
+
+  const unit = (id, hw, zh) => `<div class="ncmn-softUnit ncmn-softUnit--list"><a href="https://ec.nintendo.com/HK/zh/titles/${id}" class="ncmn-u-linkbox"><div class="ncmn-softUnit__thumb ncmn-softUnit__thumb"><div class="ncmn-thumb" style="background-image:url(https://images.ctfassets.net/o5v89n4kg6h4/${id}ff/f2/a4b8.jpg?w=400&amp;fm=webp)"></div></div><div class="ncmn-softUnit__main"><div class="ncmn-softUnit__name">遊戲 ${id}</div></div><div class="ncmn-softUnit__status"><div class="ncmn-softUnit__sub"><div class="ncmn-softUnit__hardware">${hw}</div><div class="ncmn-softUnit__release">2025.10.2</div></div>${zh ? '<div class="ncmn-softUnit__language"><img src="/hk/assets/img/support_cn_tc.svg" alt="對應中文"/></div>' : ''}</div></a></div>`;
+  const list = parseHkSoftwarePage(unit(70010000104190, 'Nintendo Switch', true) + unit(70010000082221, 'Nintendo Switch 2', false) + '<a href="https://www.pokemon.co.jp/ex/">別的連結</a>');
+  assert.deepEqual(list, [
+    { off: 104190, name: '遊戲 70010000104190', img: 'https://images.ctfassets.net/o5v89n4kg6h4/70010000104190ff/f2/a4b8.jpg', plat: 1, zh: 1 },
+    { off: 82221, name: '遊戲 70010000082221', img: 'https://images.ctfassets.net/o5v89n4kg6h4/70010000082221ff/f2/a4b8.jpg', plat: 2, zh: -1 },
+  ]);
+
+  const legacy = parseHkLegacy(JSON.stringify([
+    { title: '哆啦A夢 牧場物語', lang: 'CN', link: 'https://store.nintendo.com.hk/70010000049989' },
+    { title: '日文版遊戲', lang: 'JP', link: 'https://ec.nintendo.com/HK/zh/titles/70010000057568' },
+    { title: '連到日本商店的', lang: 'CN', link: 'https://ec.nintendo.com/JP/ja/titles/70010000000039' },
+    { title: '盒裝版', lang: 'CN', link: '/switch/x/store/' },
+  ]));
+  assert.deepEqual(legacy, [
+    { off: 49989, name: '哆啦A夢 牧場物語', img: '', plat: 1, zh: 1 },
+    { off: 57568, name: '日文版遊戲', img: '', plat: 1, zh: 0 },
+  ]);
+  assert.deepEqual(parseHkLegacy('<html>不是 JSON</html>'), []);
+});
+
+test('每次查詢有上限：一次查不完會記住進度，下次接著查，最後結果一樣完整', async () => {
+  const now = new Date('2026-12-24T12:00:00Z');
+  const dirs = await tmpDirs();
+  const env = { ...ENV, PRICE_REQUESTS: '300' };
+  let meta = null;
+  let runs = 0;
+  let firstNotes = null;
+  let total = 0;
+  for (; runs < 30; runs++) {
+    const world = createWorld({ now });
+    meta = await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env });
+    assert.ok(world.calls['api.ec.nintendo.com'] <= 300, '不能超過每次的查詢上限');
+    total += world.calls['api.ec.nintendo.com'];
+    if (runs === 0) {
+      firstNotes = meta.status.notes;
+      const ids = await readJson(path.join(dirs.stateDir, 'ids.json'));
+      assert.ok(ids.hk.cursor > 0, '第一次沒掃完，要記住掃到哪');
+      assert.ok(meta.countries.find((c) => c.cc === 'GB').n > 10, '已經查到的地區先放上去');
+    }
+    if (!meta.status.notes.length) break;
+  }
+  assert.ok(firstNotes.length > 0 && /補齊中/.test(firstNotes[0]), '沒查完時要留下說明');
+  assert.ok(runs >= 2 && runs < 30, `應該分好幾次才查完（實際 ${runs + 1} 次）`);
+  assert.ok(meta.countries.every((c) => c.ok));
+  const world = createWorld({ now });
+  const tw = await readJson(path.join(dirs.outDir, 'sale', 'TW.json'));
+  assert.equal(tw.items.length, world.games.filter((g) => g.tw && g.sale.tw).length, '補齊後台灣的特價清單要完整');
+  const key = 'e' + world.games[0].ids.eu.toString(36);
+  let entry = null;
+  for (let i = 0; i < meta.shards; i++) {
+    const shard = await readJson(path.join(dirs.outDir, 'cmp', i + '.json'));
+    if (shard[key]) entry = shard[key];
+  }
+  assert.equal(Object.keys(entry.c).length, 22, '補齊後 22 個地區都要有價格');
+  assert.ok(total > 800);
+});
+
+test('價格介面開始拒絕連線時：馬上停手、放上已經查到的部分，下次接著查', async () => {
+  const now = new Date('2026-12-24T12:00:00Z');
+  const dirs = await tmpDirs();
+  const logs = [];
+  const w1 = createWorld({ now, priceBlockAfter: 40 });
+  const h1 = createHttp({ fetchImpl: w1.fetchImpl, defaults: { concurrency: 8, gapMs: 0 }, sleep: async () => {}, retries: 2, log: (x) => logs.push(x) });
+  const m1 = await run({ http: h1, ...dirs, aliases, now, log: () => {}, env: ENV });
+  assert.ok(w1.calls['api.ec.nintendo.com'] <= 40 + 12, `被拒絕後不能一直送（實際送了 ${w1.calls['api.ec.nintendo.com']} 次）`);
+  assert.ok(m1.status.warnings.some((w) => /拒絕連線/.test(w)));
+  assert.ok(m1.status.notes.length > 0);
+  assert.ok(m1.countries.find((c) => c.cc === 'GB').n > 10);
+  assert.ok(logs.some((x) => /HTTP 403/.test(x)), '第一次被拒絕時要把對方的回應記下來');
+
+  const w2 = createWorld({ now });
+  const m2 = await run({ http: fastHttp(w2), ...dirs, aliases, now, log: () => {}, env: ENV });
+  assert.deepEqual(m2.status.notes, []);
+  assert.ok(m2.countries.every((c) => c.ok && c.n > 0));
 });

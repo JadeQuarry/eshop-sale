@@ -107,6 +107,8 @@ export function zhLevel(group, fam) {
   if (own && own.zh === 1) return 1;
   const others = ['eu', 'jp', 'hk'].filter((f) => f !== fam && group.recs[f]).map((f) => group.recs[f]);
   const explicitElsewhere = others.some((r) => r.zh === 1);
+  // 香港／台灣的官方商品頁有列對應語言：明確寫了沒有中文，就以它為準
+  if (fam === 'hk' && own && own.zh === 0) return 0;
   // 香港／台灣賣的就是亞洲版：只要別區資料明確標示有中文，這裡就視為有中文
   if (fam === 'hk') return explicitElsewhere ? 1 : own && hasHan(own.name) ? 2 : 0;
   if (explicitElsewhere) return 2;

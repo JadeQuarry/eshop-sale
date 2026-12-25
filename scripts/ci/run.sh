@@ -76,6 +76,15 @@ say "── 自我檢查 ──"
 npm test 2>&1 | tail -n 12 | tee -a "$LOG"
 if [ "${PIPESTATUS[0]}" -ne 0 ]; then exit 1; fi
 
+# 進階參數也可以暫時調整各種上限，例如「PRICE_MINUTES=20 NAME_MINUTES=10」（只接受這幾類名稱與數字）
+LIMIT_RE='^[A-Z_]*(MINUTES|REQUESTS|PAGES|LOOKUPS|RESOLVE|DAYS|OFFSET|AHEAD|BACK|MISSING)=[0-9]+$'
+for kv in ${ARGS:-}; do
+  if [[ "$kv" =~ $LIMIT_RE ]]; then
+    export "$kv"
+    say "臨時調整：$kv"
+  fi
+done
+
 say ""
 say "── 抓各地區價格並產生資料 ──"
 $FETCH_CMD 2>&1 | tee -a "$LOG"

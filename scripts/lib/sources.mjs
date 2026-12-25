@@ -200,6 +200,68 @@ export function parseHkProduct(html) {
 
 // ───────────────────────── 美洲：沒有免金鑰的清單，改從「商品編號 → 商品網址」反查名稱 ─────────────────────────
 
+// 香港／台灣共用編號的官方商品頁（ec.nintendo.com/HK/zh/titles/編號）：名稱、圖片、平台、對應語言都在頁面裡
+export function parseHkTitlePage(html) {
+  const ld = jsonLdObjects(html).find(isProduct);
+  // 只認頁面裡明確標示的商品名稱；「找不到頁面」之類的頁面沒有這個欄位
+  const name = String(metaContent(html, 'search.name') || (ld && ld.name) || '').replace(/\s+/g, ' ').trim();
+  if (!name) return null;
+  const image = metaContent(html, 'search.thumbnail') || (ld && ld.image ? [].concat(ld.image)[0] : '') || metaContent(html, 'og:image');
+  const code = metaContent(html, 'search.platform').toUpperCase();
+  const i = html.indexOf('對應語言');
+  const langs = i >= 0 ? stripTags(html.slice(i + 4, i + 3000)).slice(0, 240) : '';
+  return {
+    name,
+    img: String(image || '').split('?')[0],
+    plat: code === 'BEE' || /Nintendo Switch\s*2/i.test(String((ld && ld.gamePlatform) || '')) ? 2 : 1,
+    zh: langs ? (/中文/.test(langs) ? 1 : 0) : -1,
+  };
+}
+
+// 香港官網的軟體頁：最近與即將發售的遊戲（每格有編號、名稱、圖片、主機、是否對應中文）
+export function parseHkSoftwarePage(html) {
+  const out = new Map();
+  const re = /<a href="https:\/\/ec\.nintendo\.com\/HK\/zh\/titles\/(7001\d{10})"[^>]*>([\s\S]*?)<\/a>/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const body = m[2];
+    const nm = body.match(/softUnit__name[^>]*>([^<]*)</);
+    const name = nm ? decodeEntities(nm[1]).replace(/\s+/g, ' ').trim() : '';
+    if (!name) continue;
+    const im = body.match(/background-image:\s*url\(([^)]+)\)/);
+    const hw = body.match(/softUnit__hardware[^>]*>([^<]*)</);
+    out.set(Number(m[1]) - BASE, {
+      off: Number(m[1]) - BASE,
+      name,
+      img: im ? decodeEntities(im[1]).replace(/^['"]|['"]$/g, '').split('?')[0] : '',
+      plat: hw && /Switch\s*2/i.test(hw[1]) ? 2 : 1,
+      zh: /support_cn|對應中文/.test(body) ? 1 : -1,
+    });
+  }
+  return [...out.values()];
+}
+
+// 香港／台灣官網的舊版軟體清單（JSON，只收到 2022 年）：拿來認較早期的中文遊戲
+export function parseHkLegacy(text) {
+  let arr;
+  try {
+    arr = JSON.parse(String(text || '').replace(/^\uFEFF/, ''));
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  for (const e of arr) {
+    if (!e) continue;
+    const m = String(e.link || '').match(/(?:store\.nintendo\.com\.hk|ec\.nintendo\.com\/(?:HK|TW)\/zh\/titles)\/(7001\d{10})(?!\d)/);
+    const name = String(e.title || '').replace(/\s+/g, ' ').trim();
+    if (!m || !name) continue;
+    const lang = String(e.lang || '').toUpperCase();
+    out.push({ off: Number(m[1]) - BASE, name, img: '', plat: 1, zh: lang ? (lang.includes('CN') ? 1 : 0) : -1 });
+  }
+  return out;
+}
+
 export function slugFromText(s) {
   const m = String(s || '').match(/\/us\/store\/products\/([a-z0-9-]+)/i);
   return m ? m[1].toLowerCase() : '';
