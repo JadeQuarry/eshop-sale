@@ -23,6 +23,11 @@ const LANG_ZH = {
   波蘭文: 'pl', 土耳其文: 'tr', 阿拉伯文: 'ar', 泰文: 'th', 捷克文: 'cs', 瑞典文: 'sv', 丹麥文: 'da', 挪威文: 'no', 芬蘭文: 'fi', 匈牙利文: 'hu', 希臘文: 'el',
   烏克蘭文: 'uk', 印尼文: 'id', 越南文: 'vi', 羅馬尼亞文: 'ro', 保加利亞文: 'bg', 克羅地亞文: 'hr', 斯洛伐克文: 'sk', 希伯來文: 'he', 印地文: 'hi', 馬來文: 'ms', 加泰隆尼亞文: 'ca',
 };
+const LANG_JA = {
+  日本語: 'ja', 英語: 'en', フランス語: 'fr', イタリア語: 'it', ドイツ語: 'de', スペイン語: 'es', オランダ語: 'nl', ポルトガル語: 'pt', ロシア語: 'ru', 韓国語: 'ko', 中国語: 'zh',
+  タイ語: 'th', ポーランド語: 'pl', トルコ語: 'tr', アラビア語: 'ar', チェコ語: 'cs', スウェーデン語: 'sv', デンマーク語: 'da', ノルウェー語: 'no', フィンランド語: 'fi', ハンガリー語: 'hu',
+  ギリシャ語: 'el', ウクライナ語: 'uk', インドネシア語: 'id', ベトナム語: 'vi', ルーマニア語: 'ro', ブルガリア語: 'bg', クロアチア語: 'hr', スロバキア語: 'sk', ヘブライ語: 'he', ヒンディー語: 'hi', マレー語: 'ms',
+};
 const uniq = (a) => [...new Set(a.filter(Boolean))];
 
 // 歐洲清單的寫法：「japanese, english, spanish, …」
@@ -43,6 +48,14 @@ export function langsFromHk(codes, names) {
     }));
   }
   return uniq(list.map((x) => (/中文/.test(x) ? zhKind(x) : LANG_ZH[x] || LANG_ZH[x.replace(/\s*[（(].*[)）]$/, '')] || x)));
+}
+
+// 日本商店的寫法：「日本語, 英語, 中国語 (簡体字), …」
+export function langsFromJa(names) {
+  return uniq((names || []).map((x) => String(x).trim()).filter(Boolean).map((x) => {
+    if (/中国語/.test(x)) return /簡体/.test(x) ? 'zh-Hans' : /繁体/.test(x) ? 'zh-Hant' : 'zh';
+    return LANG_JA[x] || LANG_JA[x.replace(/\s*[（(].*[)）]$/, '')] || x;
+  }));
 }
 
 // 介紹文字只留開頭一小段：盡量停在句子結尾，否則加上刪節號
@@ -173,34 +186,74 @@ export function hkInfo(html, { ld = null, hero = '', plat = 1, tagline = '', pub
   });
 }
 
-// 把同一款遊戲在各來源的詳細資料併成一筆：文字與畫面以港台（中文）為主，缺的事實資料用歐洲的補
-export function mergeInfo({ hk = null, eu = null } = {}) {
-  if (!hk && !eu) return null;
+// 日本 My Nintendo Store 的商品頁 → 詳細資料（規格表與截圖；截圖存成「j:路徑」，和縮圖用同一個圖片主機）
+export function jpInfo(html) {
+  const page = String(html || '');
+  const rows = {};
+  for (const m of page.matchAll(/<tr[^>]*>\s*<th[^>]*scope="row"[^>]*>([\s\S]*?)<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>\s*<\/tr>/g)) {
+    const k = stripText(m[1]).replace(/\s+/g, '');
+    if (k && !(k in rows)) rows[k] = m[2];
+  }
+  const val = (k) => stripText(rows[k] || '');
+  const people = (k) => {
+    const m = val(k).match(/(\d+)(?:\s*[〜～~\-–—]\s*(\d+))?\s*人/);
+    return m ? (m[2] ? `${m[1]}～${m[2]}` : m[1]) : '';
+  };
+  const langP = (rows['対応言語'] || '').match(/<p[^>]*>([\s\S]*?)<\/p>/);
+  const langNames = stripText(langP ? langP[1] : rows['対応言語'] || '').split(/\s*[,、，]\s*/);
+  const modes = rows['プレイモード'] || '';
+  const seen = new Set();
+  const shots = [];
+  for (const m of page.matchAll(/ja_JP\/(dw[0-9a-f]{6,10}\/products\/D7001\d{10}\/screenShot\/([0-9a-f]{64})\.jpg)/g)) {
+    if (seen.has(m[2])) continue;
+    seen.add(m[2]);
+    shots.push('j:' + m[1]);
+  }
+  const fi = page.indexOf('対応機能について');
+  const feat = fi >= 0 ? stripText(page.slice(fi, fi + 700)) : '';
+  return clean({
+    s: shots.slice(0, 10),
+    L: langsFromJa(langNames),
+    pub: val('メーカー'),
+    pl: people('プレイ人数'),
+    plw: people('ローカル通信'),
+    plo: people('インターネット通信'),
+    pm: (/aria-label="TVモード対応"/.test(modes) ? PLAY.tv : 0) | (/aria-label="テーブルモード対応"/.test(modes) ? PLAY.table : 0) | (/aria-label="携帯モード対応"/.test(modes) ? PLAY.hand : 0),
+    f: (/^対応/.test(val('セーブデータお預かり')) ? FEAT.cloud : 0) | (/amiibo/i.test(feat) ? FEAT.amiibo : 0),
+  });
+}
+
+// 把同一款遊戲在各來源的詳細資料併成一筆：
+//   文字以港台（中文）為主，沒有就用歐洲的英文；畫面用港台的，沒有就用日本的；事實資料依港台→歐洲→日本的順序補齊；語言則各版本分開列。
+export function mergeInfo({ hk = null, eu = null, jp = null } = {}) {
+  if (!hk && !eu && !jp) return null;
   const a = hk || {};
   const b = eu || {};
+  const c = jp || {};
   const L = {};
   if (a.L && a.L.length) L.h = a.L;
   if (b.L && b.L.length) L.e = b.L;
+  if (c.L && c.L.length) L.j = c.L;
   const text = a.d || a.t ? { t: a.t, d: a.d, dl: a.dl } : { d: b.d, dl: b.dl };
   const out = clean({
     ...text,
-    s: a.s,
+    s: a.s && a.s.length ? a.s : c.s,
     v: a.v,
     L: Object.keys(L).length ? L : null,
-    pub: a.pub || b.pub,
+    pub: a.pub || b.pub || c.pub,
     dev: b.dev,
     g: a.g && a.g.length ? a.g : b.g,
     rd: a.rd || b.rd,
     ar: b.ar,
     sz: a.sz || b.sz,
     sz2: a.sz2,
-    pl: a.pl || b.pl,
-    plw: a.plw,
-    plo: a.plo,
-    pm: a.pm || b.pm,
-    f: (a.f || 0) | (b.f || 0),
+    pl: a.pl || b.pl || c.pl,
+    plw: a.plw || (a.pl ? '' : c.plw),
+    plo: a.plo || (a.pl ? '' : c.plo),
+    pm: a.pm || b.pm || c.pm,
+    f: (a.f || 0) | (b.f || 0) | (c.f || 0),
     dlc: a.dlc,
-    src: (hk ? 'h' : '') + (eu ? 'e' : ''),
+    src: (hk ? 'h' : '') + (eu ? 'e' : '') + (jp ? 'j' : ''),
   });
   return Object.keys(out).length > 1 ? out : null;
 }

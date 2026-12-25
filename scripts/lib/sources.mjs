@@ -1,6 +1,6 @@
 // 各地區「遊戲名稱與圖片」的來源。價格一律來自 price.mjs，這裡只負責認出每個商品編號是哪款遊戲。
 import { URLS, BASE } from './config.mjs';
-import { euInfo, hkInfo } from './info.mjs';
+import { euInfo, hkInfo, jpInfo } from './info.mjs';
 
 const ID_RE = /^7001\d{10}$/;
 
@@ -151,11 +151,16 @@ export function parseJpProduct(html) {
   const gp = o && o.gamePlatform ? [].concat(o.gamePlatform).join(' ') : '';
   const i = html.indexOf('対応言語');
   const langs = i >= 0 ? stripTags(html.slice(i, i + 1500)).slice(0, 220) : '';
+  const info = jpInfo(html);
+  // 主機：結構化資料沒有時，看規格表的「対象本体」
+  const target = gp || stripTags((html.match(/>対象本体<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/) || [])[1] || '');
   return {
     name: String(name).trim(),
     img: String(image || '').split('?')[0],
-    plat: /Switch\s*2/i.test(gp) && !/Switch(?!\s*2)/i.test(gp.replace(/Switch\s*2/gi, '')) ? 2 : 1,
-    zh: langs ? (/中国語|繁体字|簡体字/.test(langs) ? 1 : 0) : -1,
+    plat: /Switch\s*2/i.test(target) && !/Switch(?!\s*2)/i.test(target.replace(/Switch\s*2/gi, '')) ? 2 : 1,
+    // 規格表的語言清單讀得到時以它為準
+    zh: info.L && info.L.length ? (info.L.some((c) => /^zh/.test(c)) ? 1 : 0) : langs ? (/中国語|繁体字|簡体字/.test(langs) ? 1 : 0) : -1,
+    info,
   };
 }
 
