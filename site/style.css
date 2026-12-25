@@ -162,10 +162,10 @@ s { text-decoration-thickness: 1px; }
 .result .meta .onsale { color: var(--sale); font-weight: 500; }
 
 /* 說明頁 */
-.prose { padding: 16px; display: grid; gap: 18px; }
+.prose { padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .prose h2 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
 .prose p, .prose li { font-size: 14px; color: var(--ink); max-width: 62ch; }
-.prose ul { display: grid; gap: 5px; padding-left: 1.1em; list-style: disc; }
+.prose ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding-left: 1.1em; list-style: disc; }
 .prose .muted { color: var(--muted); font-size: 13px; }
 .status { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .status th, .status td { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: left; }
@@ -299,7 +299,7 @@ s { text-decoration-thickness: 1px; }
 .set-group summary, .gadmin summary { cursor: pointer; padding: 13px 0; font-size: 15px; font-weight: 700; }
 .set-group .set { padding: 12px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
 .prose .set-group ul.sets { margin-top: 0; gap: 0; }
-.set-body { display: grid; gap: 10px; }
+.set-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .set-group[open] { padding-bottom: 12px; }
 .set-group .set-say:empty, .gadmin .set-say:empty { display: none; }
 .fld { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
@@ -326,7 +326,7 @@ s { text-decoration-thickness: 1px; }
 .set-cap { margin: 12px 0 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
 .cat-pick { display: flex; flex-wrap: wrap; gap: 8px; }
 .cat-pick .toggle { min-height: 36px; }
-.prose ul.tag-recent { list-style: none; padding: 0; display: grid; gap: 4px; }
+.prose ul.tag-recent { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .tag-recent li { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); }
 .tag-recent span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 

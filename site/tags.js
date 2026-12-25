@@ -10,6 +10,7 @@
   'use strict';
   const MAX_CHARS = 12; // 一個標籤最多幾個字
   const MAX_MINE = 5; // 一位玩家在一款遊戲最多留幾個
+  const PC_CODE = /^est[0-9a-z]{2,}$/; // PC 版的遊戲代碼。est 後面只有一碼的是這裡歐洲區的遊戲
 
   // 整理玩家打的字：去掉開頭的 #、看不見的字元與多餘的空白；不能用的回傳空字串
   function clean(text) {
@@ -167,7 +168,18 @@
         store.set('tagAdmin', admin);
         return { uid: me.uid, admin };
       },
-      recent: () => query({ orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 60 }),
+      // 最近留下的標籤，由新到舊最多 60 筆。PC 版（Steam）的標籤也存在這個資料庫，不列出來；
+      // 只照時間讀的話，PC 版的一多就會把自己的擠掉，所以湊不滿時繼續往前讀
+      async recent() {
+        const own = [];
+        for (let before = '', page = 0; page < 20 && own.length < 60; page++) {
+          const docs = await query({ orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 300, ...(before ? { startAt: { values: [{ timestampValue: before }], before: false } } : {}) });
+          own.push(...docs.filter((d) => !PC_CODE.test(d.g)));
+          if (docs.length < 300) break;
+          before = docs[docs.length - 1].at;
+        }
+        return own.slice(0, 60);
+      },
       // 把某個標籤從這款遊戲整個拿掉（所有人留的都刪）
       async purge(codes, text) {
         const docs = await load(codes);

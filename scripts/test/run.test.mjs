@@ -433,6 +433,33 @@ test('玩家標籤：整理文字與統計', () => {
   assert.deepEqual(tally(docs, 'a'), [{ t: 'Coop', n: 2, mine: true }, { t: '好玩', n: 1, mine: false }], '大小寫視為同一個，同一個人只算一次');
 });
 
+// 假的資料庫，只會「依時間由新到舊讀標籤」這一種查詢；真的資料庫在 tags-live.mjs 測
+const tagDb = (docs) => async (url, { body }) => {
+  assert.match(url, /:runQuery/);
+  const q = JSON.parse(body).structuredQuery;
+  assert.ok(q.limit <= 300, '安全規則一次最多讀 300 筆');
+  assert.deepEqual(q.orderBy, [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }]);
+  const from = q.startAt ? q.startAt.values[0].timestampValue : '9';
+  const rows = docs.filter((d) => d.at < from).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, q.limit);
+  return new Response(JSON.stringify(rows.length ? rows.map((d) => ({ document: { name: `x/tags/${d.g}_${d.uid}`, fields: { g: { stringValue: d.g }, t: { arrayValue: { values: [{ stringValue: d.t }] } }, at: { timestampValue: d.at } } } })) : [{}]));
+};
+const recentOf = async (docs) => (await globalThis.SSTags.firebase({ apiKey: 'k', projectId: 'p', store: { get: (k, d) => d, set() {} }, fetch: tagDb(docs) }).recent()).map((d) => d.g);
+const at = (n) => new Date(Date.UTC(2026, 11, 25) + n * 1000).toISOString();
+
+test('管理員看最近的玩家標籤：PC 版（Steam）的不列，自己的由新到舊', async () => {
+  const docs = [['e1', 1], ['est0a', 2], ['h2', 3], ['est1xmzw', 4], ['u3', 5], ['esta', 6], ['j4', 7]].map(([g, n]) => ({ g, uid: 'x', t: '好玩', at: at(n) }));
+  // esta 是歐洲區 37342 號遊戲的代碼，不是 PC 版的（PC 版 est 後面至少兩碼）
+  assert.deepEqual(await recentOf(docs), ['j4', 'esta', 'u3', 'h2', 'e1']);
+});
+
+test('管理員看最近的玩家標籤：PC 版比較新的有幾百筆時，自己的照樣列得出來，最多 60 筆', async () => {
+  const pc = Array.from({ length: 700 }, (_, n) => ({ g: 'est' + (n + 1000).toString(36), uid: 'x', t: '好玩', at: at(1000 + n) }));
+  const own = Array.from({ length: 80 }, (_, n) => ({ g: 'u' + (n + 100).toString(36), uid: 'x', t: '好玩', at: at(n) }));
+  assert.deepEqual(await recentOf([...pc, ...own]), own.slice(20).reverse().map((d) => d.g));
+  assert.deepEqual(await recentOf(pc), []);
+  assert.deepEqual(await recentOf([]), []);
+});
+
 test('日本列為 18 歲以上（CERO Z）的遊戲：記下原因、不存畫面，舊資料會重讀一次', async () => {
   const one = parseJpProduct(jpItemPage({ name: 'Dead by Daylight', id: 70010000016125, plat: 1, hero: 'https://store-jp.nintendo.com/x.jpg', adult: true, shots: [['dw8dcac88b', 'b'.repeat(64)]] }));
   assert.equal(one.name, 'Dead by Daylight');

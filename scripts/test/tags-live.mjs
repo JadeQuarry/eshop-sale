@@ -112,6 +112,19 @@ await ok('加進 admins 後可以刪掉所有人留的某個標籤，其他標�
   assert.deepEqual(await boss.purge(['e8'], '不當內容'), [{ t: '好玩', n: 1, mine: false }]);
   assert.deepEqual(await client().list(['e8']), [{ t: '好玩', n: 1, mine: false }]);
 });
+await ok('最近留下的標籤不列 PC 版（Steam）的；PC 版比較新的有幾百筆時，自己的照樣列得出來', async () => {
+  // 用主控台的權限一次放進去，時間都比現有的新；esta 是歐洲區 37342 號遊戲，不是 PC 版的
+  const later = (n) => new Date(Date.now() + 60000 + n * 10).toISOString();
+  const doc = (g, n) => ({ update: { name: `${ROOT}/tags/${g}_tester`, fields: { g: { stringValue: g }, t: { arrayValue: { values: [{ stringValue: '好玩' }] } }, at: { timestampValue: later(n) } } } });
+  const owner = async (writes) => { const r = await fetch(`${DB}/v1/${ROOT}:commit`, { method: 'POST', headers: { authorization: 'Bearer owner', 'content-type': 'application/json' }, body: JSON.stringify({ writes }) }); assert.equal(r.status, 200); };
+  const mine = (await client().recent()).map((d) => d.g);
+  assert.ok(mine.length > 0 && mine.length < 60 && mine.every((x) => !/^est../.test(x)));
+  const pc = Array.from({ length: 350 }, (_, n) => doc('est' + (n + 1000).toString(36), n));
+  await owner([doc('esta', -1), ...pc]);
+  assert.deepEqual((await client().recent()).map((d) => d.g), ['esta', ...mine]);
+  await owner([doc('esta', -1), ...pc].map((w) => ({ delete: w.update.name })));
+  assert.deepEqual((await client().recent()).map((d) => d.g), mine);
+});
 // ── 全站設定 ──
 const setting = (off, { transforms = time, extra = {} } = {}) => ({ writes: [{ update: { name: `${ROOT}/config/site`, fields: { off: { arrayValue: { values: off.map((stringValue) => ({ stringValue })) } }, ...extra } }, ...(transforms ? { updateTransforms: transforms } : {}) }] });
 const read = () => client().getSite();
