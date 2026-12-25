@@ -43,12 +43,20 @@ trap finish EXIT
 say "開始：$(date -u +%FT%TZ)　event=${GITHUB_EVENT_NAME:-local}　mode=$MODE　full_scan=${FULL_SCAN:-}　run=${GITHUB_RUN_ID:-}　sha=${GITHUB_SHA:-}"
 
 # 排程的例行更新不做來源檢查；手動執行或程式有更動時才做。
-if [ "$MODE" = probe ] || [ "${GITHUB_EVENT_NAME:-}" != schedule ]; then
+if { [ "$MODE" = probe ] && [ -z "${ARGS:-}" ]; } || { [ "$MODE" != probe ] && [ "${GITHUB_EVENT_NAME:-}" != schedule ]; }; then
   say ""
   say "── 檢查資料來源 ──"
   $PROBE_CMD 2>&1 | tee -a "$LOG"
 fi
-if [ "$MODE" = probe ]; then exit 0; fi
+if [ "$MODE" = probe ]; then
+  # 進階參數可以指定再多跑一支 scripts/ci/ 底下的調查腳本（只接受英數字與連字號）
+  if [[ "${ARGS:-}" =~ ^[A-Za-z0-9-]+$ ]] && [ -f "scripts/ci/${ARGS}.mjs" ]; then
+    say ""
+    say "── 調查：${ARGS} ──"
+    node "scripts/ci/${ARGS}.mjs" 2>&1 | tee -a "$LOG"
+  fi
+  exit 0
+fi
 
 say ""
 say "── 取回上次的狀態 ──"
