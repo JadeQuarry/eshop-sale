@@ -1,6 +1,6 @@
 {
-  "name": "eShop 比價盒",
-  "short_name": "比價盒",
+  "name": "eJustin",
+  "short_name": "eJustin",
   "description": "任天堂 eShop 各地區特價查詢與跨區比價（非官方）",
   "lang": "zh-Hant",
   "start_url": "./",

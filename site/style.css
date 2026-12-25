@@ -117,6 +117,24 @@ s { text-decoration-thickness: 1px; }
 .star svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .star[aria-pressed="true"] { color: var(--low); }
 .star[aria-pressed="true"] svg { fill: currentColor; }
+/* 星號下面的「不喜歡」按鈕 */
+.nope { position: absolute; top: 42px; right: 4px; width: 38px; height: 38px; display: grid; place-items: center; color: var(--muted); border-radius: 50%; opacity: .75; }
+.nope svg, .btn-nope svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.nope:hover, .nope:focus-visible { opacity: 1; color: var(--sale); }
+.btn-nope { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 14px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--muted); font-size: 14px; }
+.btn-nope:hover, .btn-nope:focus-visible { color: var(--sale); border-color: var(--sale); }
+/* 「不喜歡的遊戲」清單 */
+.nopes { margin: 18px 12px 8px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 12px; }
+.nopes h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+.nopes ul { display: grid; gap: 6px; }
+.nopes li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.nopes li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nopes li button { flex: none; }
+/* 操作後的提示（可復原） */
+.toast { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 12px; max-width: min(92vw, 460px); padding: 10px 12px 10px 16px; border-radius: 12px; background: var(--ink); color: var(--bg); font-size: 14px; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+.toast[hidden] { display: none; }
+.toast span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast button { flex: none; padding: 6px 10px; border-radius: 8px; font-weight: 700; color: inherit; background: color-mix(in srgb, var(--bg) 18%, transparent); }
 .hint { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-top: 1px dashed var(--line); font-size: 12.5px; color: var(--best); }
 .hint b { font: 700 14px/1 var(--font-num); }
 .hint .cc, .row .cc, .result .cc { font: 600 11px/1 var(--font-num); padding: 3px 5px; border-radius: 5px; background: var(--chip); color: var(--muted); letter-spacing: .04em; }
