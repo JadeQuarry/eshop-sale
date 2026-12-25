@@ -3,6 +3,7 @@
 //
 // 資料長這樣：tags/{遊戲代碼}_{玩家代碼} = { g: 遊戲代碼, t: [標籤, …最多 5 個], at: 時間 }
 // 一位玩家在一款遊戲只有一筆，所以同一個人重複按也只算一次。
+// 另外 config/site = { off: [管理者關掉的標籤種類], at: 時間 }：全站設定，所有人都讀得到，只有管理者能改。
 (() => {
   'use strict';
   const MAX_CHARS = 12; // 一個標籤最多幾個字
@@ -170,6 +171,20 @@
         return tally(next, user && user.uid);
       },
       forget: () => cache.clear(),
+      // ── 全站設定 ──
+      async getSite() {
+        try {
+          const j = await call(`${db}/v1/${root}/config/site?key=${apiKey}`, null, null, 'GET');
+          return ((j.fields && j.fields.off && j.fields.off.arrayValue && j.fields.off.arrayValue.values) || []).map((x) => x.stringValue).filter(Boolean);
+        } catch (e) {
+          if (e.kind === 'missing') return []; // 管理者還沒改過任何設定：全部顯示
+          throw e;
+        }
+      },
+      setSite: (off) => commit([{
+        update: { name: `${root}/config/site`, fields: { off: { arrayValue: { values: off.map((x) => ({ stringValue: x })) } } } },
+        updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
+      }]),
     };
   }
 

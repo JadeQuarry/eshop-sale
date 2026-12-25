@@ -1,5 +1,5 @@
 rules_version = '2';
-// SSShop 玩家標籤的安全規則。貼到 Firebase 主控台的 Firestore →「規則」，按「發布」。
+// SSShop 玩家標籤與全站設定的安全規則。貼到 Firebase 主控台的 Firestore →「規則」，按「發布」。
 service cloud.firestore {
   match /databases/{db}/documents {
     // 管理者：admins 裡有一筆文件，文件 ID 就是那台裝置的代碼（只能在 Firebase 主控台新增）
@@ -38,6 +38,17 @@ service cloud.firestore {
       // 管理者可以修改或刪除任何人的，但不能幫別人新增
       allow update: if isAdmin() && request.resource.data.g == resource.data.g && validTags(request.resource.data);
       allow delete: if isAdmin();
+    }
+
+    // 全站設定：管理者關掉了哪些標籤。所有人都能讀，只有管理者能改
+    match /config/site {
+      allow get: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasAll(['off', 'at']) && request.resource.data.keys().hasOnly(['off', 'at'])
+        && request.resource.data.off is list
+        && request.resource.data.off.size() <= 5
+        && request.resource.data.off.hasOnly(['adult', 'party', 'zh', 'low', 'tags'])
+        && request.resource.data.at == request.time;
     }
 
     match /admins/{uid} {

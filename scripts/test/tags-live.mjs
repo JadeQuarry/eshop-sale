@@ -112,4 +112,32 @@ await ok('加進 admins 後可以刪掉所有人留的某個標籤，其他標�
   assert.deepEqual(await boss.purge(['e8'], '不當內容'), [{ t: '好玩', n: 1, mine: false }]);
   assert.deepEqual(await client().list(['e8']), [{ t: '好玩', n: 1, mine: false }]);
 });
+// ── 全站設定 ──
+const setting = (off, { transforms = time, extra = {} } = {}) => ({ writes: [{ update: { name: `${ROOT}/config/site`, fields: { off: { arrayValue: { values: off.map((stringValue) => ({ stringValue })) } }, ...extra } }, ...(transforms ? { updateTransforms: transforms } : {}) }] });
+await ok('還沒設定過時：全部顯示，而且不用登入就能讀', async () => {
+  const guest = client();
+  assert.deepEqual(await guest.getSite(), []);
+  assert.equal(guest.store.get('tagUser', null), null);
+});
+await denied('一般人建立全站設定', () => raw(':commit', setting(['adult']), b));
+await denied('沒有身分就改全站設定', () => raw(':commit', setting(['adult'])));
+const chief = client();
+await ok('管理者可以改，所有人都讀得到；也可以全部打開', async () => {
+  const { uid: me } = await chief.checkAdmin();
+  await assert.rejects(chief.setSite(['adult']), { kind: 'denied' });
+  await fetch(`${DB}/v1/${ROOT}/admins/${me}`, { method: 'PATCH', headers: { authorization: 'Bearer owner', 'content-type': 'application/json' }, body: '{"fields":{}}' });
+  await chief.setSite(['adult', 'party', 'zh', 'low', 'tags']);
+  assert.deepEqual(await client().getSite(), ['adult', 'party', 'zh', 'low', 'tags']);
+  await chief.setSite([]);
+  assert.deepEqual(await client().getSite(), []);
+  await chief.setSite(['adult']);
+  assert.deepEqual(await client().getSite(), ['adult']);
+});
+await denied('一般人修改全站設定', () => raw(':commit', setting([]), b));
+await denied('一般人刪掉全站設定', () => raw(':commit', { writes: [{ delete: `${ROOT}/config/site` }] }, b));
+await denied('設定裡放不認得的種類', () => raw(':commit', setting(['adult', 'xxx']), chief));
+await denied('設定裡多塞欄位', () => raw(':commit', setting([], { extra: { z: { stringValue: 'y' } } }), chief));
+await denied('設定自己填時間', () => raw(':commit', setting([], { transforms: null, extra: { at: { timestampValue: '2099-01-01T00:00:00Z' } } }), chief));
+await denied('寫到 config 底下的別的文件', () => raw(':commit', { writes: [{ update: { name: `${ROOT}/config/other`, fields: {} } }] }, chief));
+await ok('擋下的都沒有改到設定', async () => assert.deepEqual(await client().getSite(), ['adult']));
 console.log(`\n全部通過：${n} 項`);

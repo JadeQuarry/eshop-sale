@@ -54,6 +54,7 @@
     tab: 'sale', cc: store.get('cc', 'TW'), sort: store.get('sort', 'pct'), plat: store.get('plat', 0),
     zh: false, low: false, best: false, party: false, q: '', sq: '', hideAdult: store.get('hideAdult', true),
     nopes: store.get('nope', []), nopeCodes: new Set(),
+    off: new Set(store.get('siteOff', [])), // 管理者對所有人關掉的標籤種類
     favs: new Set(store.get('fav', [])), meta: null, sale: {}, shards: {}, infoShards: {}, search: null, searchNorm: null, limit: 40,
   };
 
@@ -184,6 +185,43 @@
   // 成人向是看遊戲名稱裡有沒有這些字眼（不是依分級），所以會有漏網或誤判；開關在「特價」頁
   const ADULT_RE = /hentai|\bsexy?\b|waifu|bikini(?! bottom)|lewd|\bpant(y|ies)\b|uncensored|ecchi|oppai|erotic|naughty|seduc|strip (poker|tease)|\bboobs?\b|busty|\bnud(e|ity)\b|\bnaked\b|\bpin-?up|\bnsfw\b|kinky|\blust(ful)?\b|succub|\bharem\b|adults? only|\b18\+|\br-?18\b|(pretty|hot) girls|dirty little|成人|情色|色情|巨乳|爆乳|性感|脫衣|脱衣|裸體|裸体|全裸|工口|魅魔|エッチ|えっち|おっぱい|セクシー|お色気|サキュバス|アダルト|18禁/i;
   const isAdultName = (...names) => ADULT_RE.test(names.filter(Boolean).join(' '));
+
+  // ───────── 全站設定（管理者決定每種標籤要不要顯示，所有人都一樣） ─────────
+  const SITE_TAGS = [
+    ['adult', '成人向遊戲', '關掉後，所有人都看不到成人向遊戲，「隱藏成人向」按鈕也會一起消失。', '是看遊戲名稱裡的字眼判斷，可能有漏網或誤判。'],
+    ['party', '派對', '關掉後，只拿掉「派對」標籤和篩選按鈕，遊戲照樣顯示。'],
+    ['zh', '中文', '關掉後，只拿掉「中文」標籤和「有中文」按鈕，遊戲照樣顯示。'],
+    ['low', '史低', '關掉後，只拿掉「史低」標籤和篩選按鈕，遊戲照樣顯示。'],
+    ['tags', '玩家標籤', '關掉後，「評論」分頁不顯示玩家留的標籤，也不能新增。已經留下的不會刪除。'],
+  ];
+  const siteOn = (id) => !S.off.has(id);
+  const picked = (prop) => S[prop] && siteOn(prop); // 篩選有按下、而且這種標籤沒有被關掉
+  // 管理者關掉成人向時，成人向遊戲對所有人都當作不存在
+  const banned = (...names) => !siteOn('adult') && isAdultName(...names);
+  let siteAt = 0;
+  function useSite(off) {
+    const next = SITE_TAGS.map(([id]) => id).filter((id) => off.includes(id));
+    const changed = next.join() !== [...S.off].join();
+    S.off = new Set(next);
+    store.set('siteOff', next);
+    return changed;
+  }
+  // 讀最新的全站設定；讀不到（沒網路、額度用完）就沿用上次的
+  async function loadSite() {
+    const T = playerTags();
+    if (!T || !T.getSite) return false;
+    siteAt = Date.now();
+    try {
+      return useSite(await T.getSite());
+    } catch {
+      return false;
+    }
+  }
+  function redrawAll() {
+    RENDER[S.tab]();
+    refreshFavDot();
+    if (game && game.entry) showGame(game.key, game.title, game.img, game.pushed, game.tab);
+  }
   // 不喜歡的遊戲：記下它在各地區的代碼，之後特價、搜尋、收藏都不再顯示。只存在這台裝置。
   const FAM_LETTER = { eu: 'e', us: 'u', hk: 'h', jp: 'j' };
   const codeOf = (cc, off) => {
@@ -263,7 +301,7 @@
     if (!S.favs.size) return (dot.hidden = true);
     try {
       const entries = await Promise.all([...S.favs].map((k) => getEntry(k).catch(() => null)));
-      dot.hidden = !entries.some((e) => e && Object.values(e.c).some((p) => p[2] > 0));
+      dot.hidden = !entries.some((e) => e && !banned(...e.n) && Object.values(e.c).some((p) => p[2] > 0));
     } catch {
       dot.hidden = true;
     }
@@ -290,8 +328,11 @@
     const input = h('input', { type: 'search', id: 'saleFilter', placeholder: '在這個地區的特價裡找遊戲', autocomplete: 'off', enterkeyhint: 'search', 'aria-label': '在這個地區的特價裡找遊戲', value: S.q,
       oninput: (ev) => { S.q = ev.target.value; updateList(true); } });
     const filters = h('div', { class: 'filters' }, seg, sort,
-      toggle('zh', '有中文', '只看標示有中文或推定有中文的遊戲'), toggle('party', '派對', '只看任天堂官方類型列為派對的遊戲'), toggle('low', '史低', '只看目前是追蹤以來最低價的遊戲'), toggle('best', '這區最便宜', '只看在這個地區買最划算的遊戲'),
-      h('button', { type: 'button', class: 'toggle', title: '依遊戲名稱裡的字眼判斷，可能有漏網或誤判', 'aria-pressed': String(S.hideAdult), onclick: (ev) => { S.hideAdult = !S.hideAdult; store.set('hideAdult', S.hideAdult); ev.currentTarget.setAttribute('aria-pressed', String(S.hideAdult)); updateList(true); } }, '隱藏成人向'),
+      siteOn('zh') ? toggle('zh', '有中文', '只看標示有中文或推定有中文的遊戲') : null,
+      siteOn('party') ? toggle('party', '派對', '只看任天堂官方類型列為派對的遊戲') : null,
+      siteOn('low') ? toggle('low', '史低', '只看目前是追蹤以來最低價的遊戲') : null,
+      toggle('best', '這區最便宜', '只看在這個地區買最划算的遊戲'),
+      !siteOn('adult') ? null : h('button', { type: 'button', class: 'toggle', title: '依遊戲名稱裡的字眼判斷，可能有漏網或誤判', 'aria-pressed': String(S.hideAdult), onclick: (ev) => { S.hideAdult = !S.hideAdult; store.set('hideAdult', S.hideAdult); ev.currentTarget.setAttribute('aria-pressed', String(S.hideAdult)); updateList(true); } }, '隱藏成人向'),
       h('div', { class: 'field' }, input));
     const count = h('p', { class: 'count', 'aria-live': 'polite' });
     const list = h('ul', { class: 'list' });
@@ -337,9 +378,9 @@
     if (cc !== S.cc || S.tab !== 'sale') return; // 讀取途中已經切到別處
     const q = normQ(S.q);
     const pct = (r) => 1 - r[5] / r[4];
-    // 不喜歡的遊戲當作不存在；成人向的依開關決定
-    const shown = data.items.filter((r) => !isNope(r[11], cc, r[0]));
-    const rows = shown.filter((r) => (!S.hideAdult || !isAdultName(r[1], r[2], r[14])) && (!S.plat || r[8] === S.plat) && (!S.zh || r[9] > 0) && (!S.low || r[10]) && (!S.party || r[15] === 1) && (!S.best || !r[12]) && (!q || normQ(r[1] + r[2] + (r[14] || '')).includes(q)));
+    // 不喜歡的遊戲、管理者關掉的成人向遊戲當作不存在；其他的依篩選決定
+    const shown = data.items.filter((r) => !isNope(r[11], cc, r[0]) && !banned(r[1], r[2], r[14]));
+    const rows = shown.filter((r) => (!S.hideAdult || !isAdultName(r[1], r[2], r[14])) && (!S.plat || r[8] === S.plat) && (!picked('zh') || r[9] > 0) && (!picked('low') || r[10]) && (!picked('party') || r[15] === 1) && (!S.best || !r[12]) && (!q || normQ(r[1] + r[2] + (r[14] || '')).includes(q)));
     const by = {
       pct: (a, b) => pct(b) - pct(a) || a[5] - b[5],
       price: (a, b) => a[5] - b[5],
@@ -368,7 +409,7 @@
     saleDom.list.append(...next.map((r) => card(r, c)));
   }
 
-  const partyTag = () => h('span', { class: 'tag party', title: '任天堂官方類型列為派對遊戲', text: '派對' });
+  const partyTag = () => (siteOn('party') ? h('span', { class: 'tag party', title: '任天堂官方類型列為派對遊戲', text: '派對' }) : null);
 
   function card(r, c) {
     const [, title, sub, img, reg, sale, end, , plat, z, lw, key, bestCC, bestTwd, , party] = r;
@@ -385,8 +426,8 @@
         h('span', { class: 'local' }, isTw ? null : money(sale, c.cur) + ' ', h('s', null, money(reg, c.cur)))),
       h('span', { class: 'foot' },
         h('span', { class: 'tag pct', text: `−${pct}%` }),
-        lw ? h('span', { class: 'tag low', title: '目前是開始追蹤以來的最低價', text: '史低' }) : null,
-        z === 1 ? h('span', { class: 'tag zh', title: '資料標示有中文', text: '中文' }) : z === 2 ? h('span', { class: 'tag zh maybe', title: '依其他地區版本或中文商品名推定，購買前請確認', text: '中文？' }) : null,
+        lw && siteOn('low') ? h('span', { class: 'tag low', title: '目前是開始追蹤以來的最低價', text: '史低' }) : null,
+        !siteOn('zh') ? null : z === 1 ? h('span', { class: 'tag zh', title: '資料標示有中文', text: '中文' }) : z === 2 ? h('span', { class: 'tag zh maybe', title: '依其他地區版本或中文商品名推定，購買前請確認', text: '中文？' }) : null,
         party ? partyTag() : null,
         plat === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : null,
         when.text ? h('span', { class: 'when' + (when.soon ? ' soon' : ''), text: when.text }) : null));
@@ -476,8 +517,8 @@
   };
   const extLink = (href, cls, ...kids) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: cls }, ...kids);
 
-  async function showGame(key, title, img, pushed) {
-    const me = (game = { key, pushed, entry: null, info: undefined, title: title || '', img: img || '', tab: 'price' });
+  async function showGame(key, title, img, pushed, tab) {
+    const me = (game = { key, pushed, entry: null, info: undefined, title: title || '', img: img || '', tab: tab || 'price' });
     const body = $('#gameBody');
     const backBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': '返回', onclick: closeGame }, svg(BACK));
     const top = (t, k, name) =>
@@ -506,6 +547,10 @@
         h('p', { class: 'state' }, h('b', null, entry === null ? '找不到這款遊戲的資料' : '讀不到這款遊戲的資料'), entry === null ? '可能已經下架，或資料更新後代碼有變動。' : '請檢查網路後再試一次。'));
       return;
     }
+    if (banned(...entry.n)) { // 直接開網址也一樣看不到
+      body.replaceChildren(top('', null, ''), h('p', { class: 'state' }, h('b', null, '這款遊戲沒有開放顯示'), '可以按左上角返回，看其他遊戲。'));
+      return;
+    }
     me.entry = entry;
     // 三種語言的名稱去掉重複的（例如英文名和日文名一樣，或中文商品名裡已經附了英文名）
     const names = [];
@@ -518,7 +563,7 @@
     const cheapest = rows.find((x) => x.eff > 0) || rows[0];
     const chips = [
       entry.p === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : h('span', { class: 'tag', text: 'Switch' }),
-      entry.z === 1 ? h('span', { class: 'tag zh', text: '有中文' }) : entry.z === 2 ? h('span', { class: 'tag zh maybe', text: '可能有中文' }) : null,
+      !siteOn('zh') ? null : entry.z === 1 ? h('span', { class: 'tag zh', text: '有中文' }) : entry.z === 2 ? h('span', { class: 'tag zh maybe', text: '可能有中文' }) : null,
       entry.y ? partyTag() : null,
       rows.some((x) => x.sale) ? h('span', { class: 'tag pct', text: '特價中' }) : null,
     ];
@@ -599,13 +644,13 @@
         h('span', { class: 'nt' }, h('small', null, x.c.cur === 'TWD' ? 'NT$' : '約 NT$'), nt(x.twd)),
         h('span', { class: 'detail' },
           x.sale ? [h('span', null, money(x.sale, x.c.cur), ' ', h('s', null, money(x.reg, x.c.cur))), h('span', { class: 'pct', text: `−${pct}%` }), x.end ? h('span', null, `至 ${md(x.end * 1000)}`) : null] : h('span', null, x.reg > 0 ? money(x.reg, x.c.cur) : '免費', x.reg > 0 ? '（原價）' : ''),
-          isLow ? h('span', { class: 'lowmark', text: '史低' }) : ready && x.low < x.eff ? h('span', null, `最低紀錄 ${money(x.low, x.c.cur)}（${md(x.lowDay * 86400000)}）`) : null));
+          isLow && siteOn('low') ? h('span', { class: 'lowmark', text: '史低' }) : ready && x.low < x.eff ? h('span', null, `最低紀錄 ${money(x.low, x.c.cur)}（${md(x.lowDay * 86400000)}）`) : null));
     }));
     const foot = h('div', { class: 'gfoot' },
       h('p', null, `共 ${rows.length} 個地區有販售。台幣金額依 ${S.meta.ratesDate || ''} 匯率換算，未含刷卡海外手續費，實際以商店結帳金額為準。`),
       entry.z === 2 ? h('p', null, '「可能有中文」是依其他地區版本或中文商品名推定，購買前請再確認。') : null,
       h('p', null, '各地區的帳號與付款限制不同，部分地區（例如日本）不接受海外發行的信用卡，購買前請先確認。'),
-      h('p', null, ready ? `史低是指 ${S.meta.since} 開始追蹤以來的最低價。` : `歷史低價從 ${S.meta.since} 開始累積，滿 ${S.meta.histMinDays} 天後才會標示史低。`),
+      !siteOn('low') ? null : h('p', null, ready ? `史低是指 ${S.meta.since} 開始追蹤以來的最低價。` : `歷史低價從 ${S.meta.since} 開始累積，滿 ${S.meta.histMinDays} 天後才會標示史低。`),
       rows.length < 4 ? h('p', null, '只列出已確認是同一款遊戲的地區。各區商品編號不同，名稱對不上的地區暫時不會出現在這裡。') : null);
     return [list, foot];
   }
@@ -685,7 +730,7 @@
   const tagCodes = (entry) => [...new Set([entry.key, ...Object.entries(entry.c).map(([cc, p]) => codeOf(cc, p[0]))].filter(Boolean))];
   function tagSection(g) {
     const T = playerTags();
-    if (!T) return null;
+    if (!T || !siteOn('tags')) return null;
     const { MAX_CHARS, MAX_MINE } = window.SSTags;
     const codes = tagCodes(g.entry);
     const chips = h('ul', { class: 'ptags' });
@@ -936,7 +981,7 @@
       const hits = [];
       for (let i = 0; i < S.search.length && hits.length < 80; i++) {
         const r = S.search[i];
-        if (S.searchNorm[i].includes(q) && !S.nopeCodes.has(r[0]) && !(S.hideAdult && isAdultName(r[1], r[2]))) hits.push(r);
+        if (S.searchNorm[i].includes(q) && !S.nopeCodes.has(r[0]) && !((S.hideAdult || !siteOn('adult')) && isAdultName(r[1], r[2]))) hits.push(r);
       }
       count.textContent = hits.length >= 80 ? '符合的遊戲很多，先顯示前 80 款，可以再多打幾個字。' : `找到 ${hits.length} 款`;
       if (!hits.length) return out.replaceChildren(h('p', { class: 'state' }, h('b', null, '找不到符合的遊戲'), '換個寫法試試，例如改用英文原名。'));
@@ -964,24 +1009,25 @@
   // ───────── 收藏 ─────────
   // 「不喜歡的遊戲」清單：放在收藏頁最下面，可以一款一款恢復顯示
   function nopeSection() {
-    if (!S.nopes.length) return null;
+    const list = S.nopes.filter((x) => !banned(x.t));
+    if (!list.length) return null;
     return h('section', { class: 'nopes' },
-      h('h2', null, `不喜歡的遊戲（${S.nopes.length} 款，已不再顯示）`),
-      h('ul', null, S.nopes.slice().reverse().map((item) =>
+      h('h2', null, `不喜歡的遊戲（${list.length} 款，已不再顯示）`),
+      h('ul', null, list.reverse().map((item) =>
         h('li', null, h('span', { text: item.t || '（沒有名稱）' }),
           h('button', { type: 'button', class: 'toggle', onclick: () => { removeNope(item); renderFav(); } }, '恢復顯示')))));
   }
   async function renderFav() {
     const view = $('#view');
     const keys = [...S.favs].filter((k) => !S.nopeCodes.has(k));
-    if (!keys.length) {
-      view.replaceChildren(h('p', { class: 'state' }, h('b', null, '還沒有收藏的遊戲'), '在清單或比價畫面按星號就會收進這裡，之後打開就能看到它們在各地區有沒有特價。'), nopeSection() || '');
-      return;
-    }
+    const empty = () => view.replaceChildren(h('p', { class: 'state' }, h('b', null, '還沒有收藏的遊戲'), '在清單或比價畫面按星號就會收進這裡，之後打開就能看到它們在各地區有沒有特價。'), nopeSection() || '');
+    if (!keys.length) return empty();
     view.replaceChildren(h('p', { class: 'state', text: '正在整理收藏的遊戲…' }));
     const entries = await Promise.all(keys.map((k) => getEntry(k).catch(() => undefined)));
     if (S.tab !== 'fav') return;
-    const items = keys.map((k, i) => ({ k, e: entries[i] })).map(({ k, e }) => {
+    const found = keys.map((k, i) => ({ k, e: entries[i] })).filter(({ e }) => !e || !banned(...e.n));
+    if (!found.length) return empty();
+    const items = found.map(({ k, e }) => {
       if (!e) return { k, e, onSale: 0, twd: Infinity };
       const rows = priceRows(e);
       const best = rows.find((x) => x.eff > 0) || rows[0];
@@ -1009,14 +1055,93 @@
       nopeSection() || '');
   }
 
-  // ───────── 說明 ─────────
-  // 玩家標籤的說明；管理者（資料庫 admins 裡有這台裝置的代碼）另外看得到最近留下的標籤，可以直接刪
-  function tagAbout(T) {
-    const area = h('div', { class: 'tag-admin' });
-    const showRecent = async () => {
+  // 玩家標籤的說明（放在說明頁）
+  function tagAbout() {
+    return h('section', null, h('h2', null, '玩家標籤'),
+      h('ul', null,
+        h('li', null, '在遊戲頁面的「評論」分頁可以自己打字留標籤，所有打開這個網頁的人都看得到，但不會顯示是誰留的。'),
+        h('li', null, '不用註冊。第一次留標籤時會自動產生一個匿名代碼存在這台裝置裡，用來讓你收回自己的標籤；清除瀏覽器資料後就收不回了。'),
+        h('li', null, '請不要留下姓名、電話等個人資料。不當的標籤會由管理者刪除。')));
+  }
+
+  // ───────── 管理員設定 ─────────
+  // 只有資料庫 admins 裡有這台裝置代碼的人看得到內容，也只有他們改得動（由資料庫的安全規則把關，不是靠畫面藏起來）。
+  // 還沒設定過的裝置：網址後面加 #admin，或連點左上角的 SSShop 五下，會看到這台裝置的代碼。
+  const canAdmin = () => {
+    const T = playerTags();
+    return !!(T && T.getSite && T.isAdmin());
+  };
+  const showAdminTab = () => {
+    const on = canAdmin();
+    $('#adminTab').hidden = !on;
+    $('.tabs').classList.toggle('five', on);
+  };
+  async function renderAdmin() {
+    const view = $('#view');
+    const T = playerTags();
+    if (!T || !T.getSite) return view.replaceChildren(h('p', { class: 'state' }, h('b', null, '這裡沒有管理功能'), '預覽版不會連到資料庫。'));
+    view.replaceChildren(h('p', { class: 'state', text: '正在確認這台裝置…' }));
+    let me;
+    try {
+      me = await T.checkAdmin();
+      if (me.admin) await loadSite();
+    } catch (e) {
+      if (S.tab !== 'admin') return;
+      return view.replaceChildren(h('p', { class: 'state' }, h('b', null, '現在沒辦法確認'), tagErr(e)), h('p', { class: 'center' }, h('button', { type: 'button', class: 'toggle', onclick: renderAdmin }, '再試一次')));
+    }
+    showAdminTab();
+    if (S.tab !== 'admin') return;
+    if (!me.admin) {
+      return view.replaceChildren(h('div', { class: 'prose' }, h('section', null, h('h2', null, '管理員設定'),
+        h('p', null, '這台裝置還不是管理員。網站主人把下面的代碼加進資料庫之後，再按「重新確認」就能使用。'),
+        h('p', { class: 'dev-code' }, h('code', { text: me.uid }), h('button', { type: 'button', class: 'toggle', onclick: async (ev) => {
+          const b = ev.currentTarget;
+          try {
+            await navigator.clipboard.writeText(me.uid);
+            b.textContent = '已複製';
+          } catch {
+            b.textContent = '請長按代碼複製';
+          }
+        } }, '複製代碼')),
+        h('p', { class: 'muted' }, '這個代碼只用來認這台裝置的這個瀏覽器，不是密碼。清除瀏覽資料後會換一個。'),
+        h('p', null, h('button', { type: 'button', class: 'toggle', onclick: renderAdmin }, '重新確認')))));
+    }
+    const say = h('p', { class: 'set-say', role: 'status' });
+    let busy = false;
+    const flip = async (id, btn) => {
+      if (busy) return;
+      busy = true;
+      const was = [...S.off];
+      const next = siteOn(id) ? [...was, id] : was.filter((x) => x !== id);
+      btn.setAttribute('aria-checked', String(!next.includes(id)));
+      say.textContent = '儲存中…';
+      try {
+        await T.setSite(next);
+        useSite(next);
+        const name = SITE_TAGS.find((x) => x[0] === id)[1];
+        say.textContent = `已儲存：「${name}」${next.includes(id) ? '已關掉' : '已打開'}。其他人下次打開網站就會生效。`;
+        refreshFavDot();
+      } catch (e) {
+        btn.setAttribute('aria-checked', String(!was.includes(id)));
+        say.textContent = e && e.kind === 'denied' ? '這台裝置沒有管理員權限，設定沒有改。' : e && (e.kind === 'quota' || e.kind === 'net') ? `設定沒有改。${tagErr(e)}` : '設定沒有存成功，請稍後再試一次。';
+      } finally {
+        busy = false;
+      }
+    };
+    const recent = h('div', { class: 'tag-admin' }, h('p', { class: 'muted', text: '正在讀取…' }));
+    view.replaceChildren(h('div', { class: 'prose' },
+      h('section', null, h('h2', null, '管理員設定'), h('p', { class: 'muted' }, '這裡改的是所有人看到的內容，按了就會儲存。'),
+        h('ul', { class: 'sets' }, SITE_TAGS.map(([id, name, desc, more]) =>
+          h('li', null,
+            h('button', { type: 'button', class: 'set', role: 'switch', 'data-set': id, 'aria-checked': String(siteOn(id)), onclick: (ev) => flip(id, ev.currentTarget) },
+              h('span', { class: 'set-text' }, h('b', { text: name }), h('span', { text: desc }), more ? h('span', { text: more }) : null),
+              h('i', { class: 'sw', 'aria-hidden': 'true' }))))),
+        say),
+      h('section', null, h('h2', null, '最近留下的玩家標籤'), recent)));
+    try {
       const docs = await T.recent();
       const names = await Promise.all(docs.map((d) => getEntry(d.g).catch(() => null)));
-      area.replaceChildren(h('p', { class: 'muted', text: '你是管理者。下面是最近留下的標籤，按右邊的叉叉會把這款遊戲上所有人留的這個標籤刪掉。' }),
+      recent.replaceChildren(...(docs.length ? [h('p', { class: 'muted', text: '按右邊的叉叉，會把這款遊戲上所有人留的這個標籤刪掉。' }),
         h('ul', { class: 'tag-recent' }, docs.flatMap((d, i) => d.t.map((t) => {
           const e = names[i];
           const li = h('li', null, h('b', { text: t }), h('span', { text: e ? e.n.find(Boolean) || d.g : d.g }),
@@ -1029,25 +1154,13 @@
               }
             } }, svg(CLOSE)));
           return li;
-        }))));
-    };
-    const check = async () => {
-      area.replaceChildren(h('p', { class: 'muted', text: '確認中…' }));
-      try {
-        const { uid, admin } = await T.checkAdmin();
-        if (admin) return await showRecent();
-        area.replaceChildren(h('p', { class: 'muted' }, '這台裝置的代碼：', h('code', { text: uid }), '。這個代碼加進資料庫的 admins 之後，再按一次就會出現管理功能。'));
-      } catch (e) {
-        area.replaceChildren(h('p', { class: 'muted', text: tagErr(e) }));
-      }
-    };
-    return h('section', null, h('h2', null, '玩家標籤'),
-      h('ul', null,
-        h('li', null, '在遊戲頁面的「評論」分頁可以自己打字留標籤，所有打開這個網頁的人都看得到，但不會顯示是誰留的。'),
-        h('li', null, '不用註冊。第一次留標籤時會自動產生一個匿名代碼存在這台裝置裡，用來讓你收回自己的標籤；清除瀏覽器資料後就收不回了。'),
-        h('li', null, '請不要留下姓名、電話等個人資料。不當的標籤會由管理者刪除。')),
-      h('details', { class: 'admin-box' }, h('summary', null, '管理標籤（網站主人用）'), h('button', { type: 'button', class: 'toggle', onclick: check }, '確認管理者身分'), area));
+        })))] : [h('p', { class: 'muted', text: '還沒有人留下標籤。' })]));
+    } catch (e) {
+      recent.replaceChildren(h('p', { class: 'muted', text: tagErr(e) }));
+    }
   }
+
+  // ───────── 說明 ─────────
   function renderAbout() {
     const m = S.meta;
     const warn = [...((m.status && m.status.notes) || []), ...((m.status && m.status.warnings) || [])];
@@ -1057,22 +1170,22 @@
       h('section', null, h('h2', null, '怎麼用'),
         h('ul', null,
           h('li', null, '「特價」：選地區看現在打折的遊戲，可依折扣、價格、截止時間排序。'),
-          h('li', null, '點任何一款遊戲：打開遊戲頁面，上方有五個分頁——「價格」是各地區由便宜排到貴；「語言」是各區版本對應的語言；「評論」是玩家標籤，以及巴哈姆特、Metacritic、YouTube 的評價連結；「資訊」是發售日、廠商、類型、容量、人數等；「畫面」是官方截圖與預告片。'),
+          h('li', null, '點任何一款遊戲：打開遊戲頁面，上方有五個分頁——「價格」是各地區由便宜排到貴；「語言」是各區版本對應的語言；「評論」是' + (siteOn('tags') ? '玩家標籤，以及' : '') + '巴哈姆特、Metacritic、YouTube 的評價連結；「資訊」是發售日、廠商、類型、容量、人數等；「畫面」是官方截圖與預告片。'),
           h('li', null, '語言、資訊、畫面取自任天堂官方商品頁：港台有賣的遊戲是中文資料，其餘先用歐洲官方的英文資料。遊戲介紹只放開頭一小段，完整內容請點連結到官方頁面看。這些資料是一款一款讀的，特價中的會先補齊。'),
           h('li', null, '任天堂香港或日本官方頁面列為 18 歲以上、要先確認年齡才能看的遊戲，這裡不放畫面，只說明原因並附上官方頁面的連結。'),
           h('li', null, '「搜尋比價」：沒在特價的遊戲也查得到各地區的定價。'),
           h('li', null, '星號：收藏想買的遊戲，之後在「收藏」看它們有沒有特價。收藏只存在這台裝置的瀏覽器裡。'),
           h('li', null, '圓圈加斜線：不喜歡這款遊戲。按了之後，它在所有地區的特價、搜尋與收藏裡都不再出現；到「收藏」頁最下面可以恢復。同樣只存在這台裝置。'),
-          h('li', null, '「隱藏成人向」：預設開啟。是看遊戲名稱裡的字眼判斷，不是依分級，所以可能有漏網或誤判；在「特價」頁的篩選列可以關掉。'),
+          !siteOn('adult') ? null : h('li', null, '「隱藏成人向」：預設開啟。是看遊戲名稱裡的字眼判斷，不是依分級，所以可能有漏網或誤判；在「特價」頁的篩選列可以關掉。'),
           h('li', null, '想像 app 一樣開啟：iPhone 用 Safari 開這個網頁，按「分享」再選「加入主畫面」。'))),
       h('section', null, h('h2', null, '標籤的意思'),
         h('ul', null,
-          h('li', null, h('span', { class: 'tag zh', text: '中文' }), ' 資料明確標示有中文。'),
-          h('li', null, h('span', { class: 'tag zh maybe', text: '中文？' }), ' 推定有中文（其他地區的版本有中文，或商店用中文名稱販售）。不同地區的版本內容可能不同，購買前請再確認。'),
-          h('li', null, partyTag(), ' 任天堂官方把它歸在「派對」類型。按「特價」頁的「派對」可以只看這些；只在日本或美洲販售的遊戲沒有類型資料，不會標。'),
-          h('li', null, h('span', { class: 'tag low', text: '史低' }), ` 目前是 ${m.since} 開始追蹤以來的最低價。追蹤滿 ${m.histMinDays} 天後才會出現。`),
+          !siteOn('zh') ? null : h('li', null, h('span', { class: 'tag zh', text: '中文' }), ' 資料明確標示有中文。'),
+          !siteOn('zh') ? null : h('li', null, h('span', { class: 'tag zh maybe', text: '中文？' }), ' 推定有中文（其他地區的版本有中文，或商店用中文名稱販售）。不同地區的版本內容可能不同，購買前請再確認。'),
+          !siteOn('party') ? null : h('li', null, partyTag(), ' 任天堂官方把它歸在「派對」類型。按「特價」頁的「派對」可以只看這些；只在日本或美洲販售的遊戲沒有類型資料，不會標。'),
+          !siteOn('low') ? null : h('li', null, h('span', { class: 'tag low', text: '史低' }), ` 目前是 ${m.since} 開始追蹤以來的最低價。追蹤滿 ${m.histMinDays} 天後才會出現。`),
           h('li', null, '綠色的「更便宜」提示：同一款遊戲在別的地區換算後比較便宜。'))),
-      playerTags() && !playerTags().demo ? tagAbout(playerTags()) : null,
+      playerTags() && !playerTags().demo && siteOn('tags') ? tagAbout() : null,
       h('section', null, h('h2', null, '資料狀態'),
         h('p', { class: 'muted' }, `更新時間 ${new Date(m.updated).toLocaleString('zh-TW', { hour12: false })}，匯率日期 ${m.ratesDate || '—'}，可比價遊戲 ${m.games.toLocaleString('en-US')} 款。`),
         h('table', { class: 'status' },
@@ -1088,7 +1201,7 @@
   }
 
   // ───────── 分頁切換與啟動 ─────────
-  const RENDER = { sale: renderSale, search: renderSearch, fav: renderFav, about: renderAbout };
+  const RENDER = { sale: renderSale, search: renderSearch, fav: renderFav, about: renderAbout, admin: renderAdmin };
   function go(tab, push) {
     if (!RENDER[tab]) tab = 'sale';
     S.tab = tab;
@@ -1138,12 +1251,32 @@
     }
     if (!country(S.cc) || !country(S.cc).ok) S.cc = (S.meta.countries.find((c) => c.ok) || S.meta.countries[0]).cc;
     showUpdated();
+    showAdminTab();
+    // 全站設定：第一次來的人先等一下設定（最多 2 秒）再顯示；來過的人先照上次的顯示，讀到新設定有變再重畫
+    const site = loadSite();
+    if (store.get('siteOff', null) === null) await Promise.race([site, new Promise((r) => setTimeout(r, 2000))]);
+    let ready = false;
+    site.then((changed) => { if (changed && ready) redrawAll(); });
     if (saved.cc && country(saved.cc)) S.cc = saved.cc;
     if (typeof saved.q === 'string') S.q = saved.q;
     if (typeof saved.sq === 'string') S.sq = saved.sq;
     go(RENDER[saved.tab] ? saved.tab : location.hash.slice(1) || 'sale', false);
     if (routeOf()) syncRoute(); // 直接開某一款遊戲的網址
     refreshFavDot();
+    ready = true;
+    // 網頁一直開著沒關（例如加到主畫面的）：切回來時，超過三分鐘就重讀一次設定
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Date.now() - siteAt > 180000) loadSite().then((changed) => { if (changed) redrawAll(); });
+    });
+    // 連點左上角的 SSShop 五下：打開管理員設定（加到主畫面後沒有網址列可以打 #admin）
+    let taps = [];
+    $('.brand').addEventListener('click', () => {
+      taps = [...taps.filter((t) => Date.now() - t < 3000), Date.now()];
+      if (taps.length >= 5) {
+        taps = [];
+        go('admin', true);
+      }
+    });
     // 在 Claude 裡預覽時，頁面被更新後保留目前看到哪裡
     if (hot && hot.snapshot) hot.snapshot(() => ({ tab: S.tab, cc: S.cc, q: S.q, sq: S.sq }));
   }
