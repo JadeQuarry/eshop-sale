@@ -408,11 +408,12 @@
     h('button', { type: 'button', class: cls, title: '不喜歡，不再顯示這款遊戲', 'aria-label': `不喜歡「${title}」，不再顯示`, onclick: (ev) => { ev.stopPropagation(); dislike(key, title, cc, off); } }, svg(NOPE));
 
   // ───────── 收藏 ─────────
-  // 選擇國家（pick.js）：價格清單、「最便宜」、收藏頁、紅點和特價通知都只看選好的國家
+  // 選擇國家（pick.js）：價格清單、「最便宜」、「更便宜」的提示、收藏頁、紅點和特價通知都只看選好的國家
   let PICK = null;
   let favStale = false; // 在遊戲頁改選了國家，回到收藏頁時要重畫
   function pickChanged() {
     if (game && game.paintBest) game.paintBest();
+    document.querySelectorAll('.hint[data-cc]').forEach((p) => { p.hidden = !PICK.has(p.dataset.cc); }); // 底下的特價清單
     favStale = true;
     refreshFavDot();
     if (PUSH) PUSH.sync();
@@ -614,7 +615,7 @@
     if (mark.r) li.append(h('p', { class: 'hint say' }, h('b', null, '站長：'), mark.r));
     if (bestCC) {
       const b = country(bestCC);
-      li.append(h('p', { class: 'hint' }, h('span', { class: 'cc', text: bestCC }), `${b ? b.name : bestCC}更便宜：約 NT$`, h('b', null, nt(bestTwd))));
+      li.append(h('p', { class: 'hint', 'data-cc': bestCC, hidden: !PICK.has(bestCC) }, h('span', { class: 'cc', text: bestCC }), `${b ? b.name : bestCC}更便宜：約 NT$`, h('b', null, nt(bestTwd))));
     }
     return li;
   }
@@ -1641,7 +1642,7 @@
           !siteOn('low') ? null : h('li', null, h('span', { class: 'tag low', text: '史低' }), ` 目前是 ${m.since} 開始追蹤以來的最低價。追蹤滿 ${m.histMinDays} 天後才會出現。`),
           S.hasRec ? h('li', null, h('span', { class: 'tag rec', text: '推薦' }), ' 站長推薦的遊戲，有些會附一句短評。') : null,
           S.liveCats.length ? h('li', null, S.liveCats.flatMap((c) => [h('span', { class: 'tag cat', text: c.name }), ' ']), '這是站長自己分的類。') : null,
-          h('li', null, '綠色的「更便宜」提示：同一款遊戲在別的地區換算後比較便宜。'))),
+          h('li', null, '綠色的「更便宜」提示：同一款遊戲在別的地區換算後比較便宜。用「選擇國家」選過的話，只提示選好的國家。'))),
       playerTags() && !playerTags().demo && siteOn('tags') ? tagAbout() : null,
       h('section', null, h('h2', null, '資料狀態'),
         h('p', { class: 'muted' }, `更新時間 ${new Date(m.updated).toLocaleString('zh-TW', { hour12: false })}，匯率日期 ${m.ratesDate || '—'}，可比價遊戲 ${m.games.toLocaleString('en-US')} 款。`),

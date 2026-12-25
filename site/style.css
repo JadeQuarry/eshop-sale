@@ -371,7 +371,7 @@ s { text-decoration-thickness: 1px; }
 .pickbtn { flex: none; min-height: 36px; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 500; scroll-margin: 120px 0; }
 .pickbtn.on, .pickbtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
 .pickbox { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.pickbox[hidden], .gbest[hidden], .tag[hidden] { display: none; }
+.pickbox[hidden], .gbest[hidden], .tag[hidden], .hint[hidden] { display: none; }
 .pickbox p { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
 .picks { display: flex; flex-wrap: wrap; gap: 7px; }
 .pick { min-height: 36px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); font-size: 13.5px; font-weight: 500; }
