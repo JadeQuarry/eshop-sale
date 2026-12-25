@@ -67,6 +67,23 @@ function dumpPrices(m) {
   return o;
 }
 
+// 同一款遊戲在各區都有圖時，挑檔案最小的那個來源當縮圖（日本與美區可以指定小尺寸；香港官方圖最小也有一兩百 KB）
+const IMG_WEIGHT = { j: 1, u: 2, c: 3, e: 4, n: 6, h: 7 };
+function lightestImg(urls) {
+  let best = '';
+  let bw = 99;
+  for (const u of urls) {
+    if (!u) continue;
+    const p = packImg(u);
+    const w = p[1] === ':' ? IMG_WEIGHT[p[0]] || 5 : 5;
+    if (w < bw) {
+      bw = w;
+      best = u;
+    }
+  }
+  return best;
+}
+
 // 依序翻頁抓清單：fetchPage(p) 回傳 { ok, items, totalPages }；沒有新東西就停
 async function crawlPages(fetchPage, maxPages, onItems, startPage = 1) {
   const seen = new Set();
@@ -387,41 +404,29 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     saleOffs[fam] = sset;
   }
 
-  // 5a. 香港（台灣共用）：逐一讀官方商品頁。特價中的優先，其次是還沒有圖片的，再來是沒特價的。
-  {
-    const nm = names.hk;
-    const todo = (o) => !(hkMiss[o] && dayNum - hkMiss[o] < 14);
-    const sale = [...saleOffs.hk].sort((a, b) => a - b);
-    const rest = famIds('hk').filter((o) => !saleOffs.hk.has(o) && priced('hk', o));
-    const cand = [
-      ...sale.filter((o) => !nm[o] && todo(o)),
-      ...sale.filter((o) => nm[o] && !nm[o][1] && todo(o)),
-      ...rest.filter((o) => !nm[o] && todo(o)),
-      ...rest.filter((o) => nm[o] && !nm[o][1] && todo(o)),
-    ].slice(0, lim('HK_TITLE_LOOKUPS'));
-    let looked = 0;
-    let fails = 0;
-    let blocked = false;
-    let lastStatus = 0;
-    await pool(cand, 3, async (o) => {
-      if (blocked || !nameTime()) return;
+  // 5a. 香港（台灣共用）：逐一讀官方商品頁。特價中的現在就查；沒特價的排到最後，用剩下的時間慢慢補。
+  const hk = { looked: 0, fails: 0, blocked: false, status: 0, left: lim('HK_TITLE_LOOKUPS') };
+  const hkTodo = (o) => !(hkMiss[o] && dayNum - hkMiss[o] < 14);
+  const hkSale = [...saleOffs.hk].sort((a, b) => a - b);
+  async function hkLookups(cand) {
+    const list = cand.slice(0, hk.left);
+    hk.left -= list.length;
+    await pool(list, 3, async (o) => {
+      if (hk.blocked || !nameTime()) return;
       const res = await http.get(URLS.hkTitle(BASE + o));
       const it = res.ok ? parseHkTitlePage(res.text) : null;
       if (it) {
         setName('hk', { off: o, ...it });
-        looked++;
+        hk.looked++;
         return;
       }
-      fails++;
-      lastStatus = res.status;
+      hk.fails++;
+      hk.status = res.status;
       if (res.status === 404 || res.ok) hkMiss[o] = dayNum; // 沒有這個商品頁，兩週內不重查
-      else if (res.blocked || (looked === 0 && fails >= 25)) blocked = true;
+      else if (res.blocked || (hk.looked === 0 && hk.fails >= 25)) hk.blocked = true;
     });
-    if (blocked) warn(`香港／台灣的官方商品頁讀不到（HTTP ${lastStatus}），這兩區這次只會顯示先前已認得的遊戲`);
-    const missing = sale.filter((o) => !nm[o]).length;
-    if (missing) status.notes.push(`香港／台灣還有 ${missing} 款特價中的遊戲沒認出名稱，暫時不會列出，之後幾次更新會補上`);
-    status.sources.hk = { ok: !blocked, known: Object.keys(nm).length, missing, looked };
   }
+  await hkLookups([...hkSale.filter((o) => !names.hk[o] && hkTodo(o)), ...hkSale.filter((o) => names.hk[o] && !names.hk[o][1] && hkTodo(o))]);
 
   // 5b. 日本：缺得多時翻「セール中」清單，其餘逐一查商品頁
   {
@@ -505,6 +510,16 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     status.sources.us = { ok: !blocked, resolved: ok, known: Object.keys(nm).length, missing: [...saleOffs.us].filter((o) => !nm[o]).length, looked };
   }
 
+  // 5d. 香港／台灣沒在特價的遊戲：用剩下的時間補名稱與圖片（比價時才看得到名稱）
+  {
+    const rest = famIds('hk').filter((o) => !saleOffs.hk.has(o) && priced('hk', o) && hkTodo(o));
+    await hkLookups([...rest.filter((o) => !names.hk[o]), ...rest.filter((o) => names.hk[o] && !names.hk[o][1])]);
+    if (hk.blocked) warn(`香港／台灣的官方商品頁讀不到（HTTP ${hk.status}），這兩區這次只會顯示先前已認得的遊戲`);
+    const missing = hkSale.filter((o) => !names.hk[o]).length;
+    if (missing) status.notes.push(`香港／台灣還有 ${missing} 款特價中的遊戲沒認出名稱，暫時不會列出，之後幾次更新會補上`);
+    status.sources.hk = { ok: !hk.blocked, known: Object.keys(names.hk).length, missing, looked: hk.looked };
+  }
+
   // ── 6. 跨區配對 ──
   const recsByFam = { eu: [], us: [], hk: [], jp: [] };
   for (const r of eu.recs.values()) if (priced('eu', r.off)) recsByFam.eu.push({ fam: 'eu', ...r });
@@ -564,7 +579,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     const zhName = R.hk && hasHan(R.hk.name) ? R.hk.name : '';
     const enName = (R.eu && R.eu.name) || (R.us && R.us.name) || (R.hk && !hasHan(R.hk.name) ? R.hk.name : '');
     const jaName = R.jp ? R.jp.name : '';
-    const img = (R.eu && R.eu.img) || (R.jp && R.jp.img) || (R.hk && R.hk.img) || (R.us && R.us.img) || '';
+    const img = lightestImg(FAMILIES.map((f) => R[f] && R[f].img));
     const plat = FAMILIES.some((f) => R[f] && R[f].plat === 2) ? 2 : 1;
     const zAny = Math.min(...FAMILIES.filter((f) => R[f]).map((f) => zhLevel(g, f) || 9));
     cmp[shardOf(g.key, N)][g.key] = { n: [zhName, enName, jaName], i: packImg(img), p: plat, z: zAny === 9 ? 0 : zAny, c: table };
@@ -590,7 +605,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         const twd = row[2] * rates[curOf[cc]];
         const lw = histReady && row[2] <= row[4] ? 1 : 0;
         const b = best && best.cc !== cc && best.twd < twd * 0.99 ? [best.cc, Math.round(best.twd)] : ['', 0];
-        saleLists[cc].push([rec.off, title, sub, packImg(rec.img || img), row[1], row[2], row[3], starts[cc], plat, zhLevel(g, fam), lw, g.key, b[0], b[1], more]);
+        saleLists[cc].push([rec.off, title, sub, packImg(img), row[1], row[2], row[3], starts[cc], plat, zhLevel(g, fam), lw, g.key, b[0], b[1], more]);
       }
     }
   }

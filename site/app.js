@@ -84,7 +84,7 @@
     e: (r) => 'https://www.nintendo.com/eu/media/images/' + r,
     j: (r) => 'https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/-/Sites-all-master-catalog/ja_JP/' + r + '?sw=240',
     h: (r) => 'https://store.nintendo.com.hk/media/catalog/product/' + r,
-    n: (r) => 'https://img-eshop.cdn.nintendo.net/i/' + r + '?w=240',
+    n: (r) => 'https://img-eshop.cdn.nintendo.net/i/' + r + '?w=640', // 這個圖片主機只提供 640 以上的寬度
     c: (r) => 'https://images.ctfassets.net/o5v89n4kg6h4/' + r + '?w=240&fm=webp',
     u: (r) => 'https://assets.nintendo.com/image/upload/c_fill,w_240/q_auto/f_auto/' + r,
   };

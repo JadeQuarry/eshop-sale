@@ -161,7 +161,7 @@ test('完整流程：第一次執行', async () => {
     assert.equal(start, g.sale.tw.start);
     assert.equal(plat, g.plat);
     assert.equal(lw, 0, '剛開始追蹤時不該標史低');
-    assert.ok(/^[nc]:/.test(img), '圖片網址應壓縮成短代碼');
+    assert.ok(/^[a-z]:/.test(img), '圖片網址應壓縮成短代碼');
     assert.ok(/^[euhj][0-9a-z]+$/.test(key));
     // 香港／台灣的官方商品頁有列對應語言，直接以它為準
     assert.equal(z, g.zhOk ? 1 : 0, g.en);
