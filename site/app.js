@@ -188,7 +188,7 @@
 
   // ───────── 全站設定（管理者決定每種標籤要不要顯示，所有人都一樣） ─────────
   const SITE_TAGS = [
-    ['adult', '成人向遊戲', '關掉後，所有人都看不到成人向遊戲，「隱藏成人向」按鈕也會一起消失。', '是看遊戲名稱裡的字眼判斷，可能有漏網或誤判。'],
+    ['adult', '成人向遊戲', '關掉後，所有人都看不到成人向遊戲，「隱藏成人向」按鈕也會一起消失。', '是看遊戲名稱裡的字眼判斷；漏網或誤判的，可以到那款遊戲的頁面自己標。'],
     ['party', '派對', '關掉後，只拿掉「派對」標籤和篩選按鈕，遊戲照樣顯示。'],
     ['zh', '中文', '關掉後，只拿掉「中文」標籤和「有中文」按鈕，遊戲照樣顯示。'],
     ['low', '史低', '關掉後，只拿掉「史低」標籤和篩選按鈕，遊戲照樣顯示。'],
@@ -1281,7 +1281,7 @@
             const t = text.value.trim();
             if (!t) return (say.textContent = '先打公告的內容。');
             store.set('noticeSeen', '');
-            save({ notice: { text: t, until: until.value } }, `公告已放上去${until.value ? `，顯示到 ${until.value.slice(5).replace('-', '/')}` : ''}。${LATER}`);
+            save({ notice: { text: t, until: until.value } }, `公告已放上去${until.value ? `，顯示到 ${until.value.slice(5).split('-').map(Number).join('/')}` : ''}。${LATER}`);
           } }, '放上公告'),
           h('button', { type: 'button', class: 'toggle', onclick: async () => {
             if (await save({ notice: { text: '', until: '' } }, '公告已拿掉。')) text.value = until.value = '';
@@ -1419,7 +1419,7 @@
     const adult = isAdult(entry.n, m);
     const rec = m.r !== undefined;
     const note = h('input', { type: 'text', id: 'recNote', 'data-set': 'note', maxlength: '40', placeholder: '一句短評（可以不寫）', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': '推薦的短評，最多 40 個字', value: m.r || '' });
-    return h('details', { class: 'gadmin', open: !!open }, h('summary', null, '管理這款遊戲', h('small', null, '只有你看得到')),
+    return h('details', { class: 'gadmin', open: !!open || store.get('gadminOpen', false), ontoggle: (ev) => store.set('gadminOpen', ev.currentTarget.open) }, h('summary', null, '管理這款遊戲', h('small', null, '只有你看得到')),
       h('ul', { class: 'sets' },
         switchRow('adult', '成人向', m.a === undefined ? (byName ? '依名稱自動判斷：是。誤判的話可以關掉。' : '依名稱自動判斷：不是。漏掉的話可以打開。') : '這是你手動標的。', adult, () =>
           save((x) => { x.a = !adult === byName ? undefined : adult ? 0 : 1; }, adult ? '已改成「不是成人向」。' : '已標成「成人向」。')),
