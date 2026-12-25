@@ -185,7 +185,8 @@ const STEP = { eu: 13, us: 11, hk: 7, jp: 9 };
 
 // opts：now（模擬的現在時間）、saleSeed（換一個數字就換一批特價）、deeper（特價再打幾折，用來測史低）、
 //       block（要模擬連不上的網站清單）、priceFailRate（價格介面失敗比例）、priceBlockAfter（價格介面查幾次之後開始回 403）
-export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block = [], priceFailRate = 0, priceBlockAfter = 0 } = {}) {
+// adultPages：測試時讓一部分香港商品頁變成「要先確認年齡」的樣子；產生範例資料時關掉，免得把真實遊戲名稱標成 18 歲以上
+export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block = [], priceFailRate = 0, priceBlockAfter = 0, adultPages = true } = {}) {
   const nowSec = Math.floor(now.getTime() / 1000);
   const games = GAMES.map((g, i) => {
     const [en, zh, ja, plat, usd, zhOk, flags] = g;
@@ -289,7 +290,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
       name: g.zh, plat: g.plat, hero: eshopImg(g), zh: !!g.zhOk, aid: appId(g),
       shots: [1, 2, 3].map((k) => fakeHash(5000 + g.i * 3 + k)), videos: g.i % 2 === 0 ? ['v' + String(g.i).padStart(10, '0')] : [],
       handheld: g.i % 4 !== 1, cloud: g.i % 3 !== 1, demo: g.i % 5 === 0, online: g.i % 2 === 1, dlc: g.i % 6 === 0 ? 3 : 0,
-      adult: g.i % 7 === 3, // 每七款有一款是香港列為 18 歲以上、要先確認年齡的頁面
+      adult: adultPages && g.i % 7 === 3, // 每七款有一款是香港列為 18 歲以上、要先確認年齡的頁面
     });
   const hkUnitHtml = (g) => `<div class="ncmn-grid__col"><div class="ncmn-softUnit ncmn-softUnit--list"><a href="https://ec.nintendo.com/HK/zh/titles/${BASE + g.ids.hk}" class="ncmn-u-linkbox"><div class="ncmn-softUnit__thumb"><div class="ncmn-thumb" style="background-image:url(https://images.ctfassets.net/o5v89n4kg6h4/${BASE + g.ids.hk}ff/f266/${g.hash}.jpg?w=400&amp;fm=webp)"></div></div><div class="ncmn-softUnit__main"><div class="ncmn-softUnit__name">${esc(g.zh)}</div></div><div class="ncmn-softUnit__status"><div class="ncmn-softUnit__sub"><div class="ncmn-softUnit__hardware">${g.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch'}</div><div class="ncmn-softUnit__release">2026.12.24</div></div>${g.zhOk ? '<div class="ncmn-softUnit__icon"><div class="ncmn-softUnit__language"><img src="/hk/assets/img/support_cn_tc.svg" alt="對應中文"/></div></div>' : ''}</div></a></div></div>`;
 
