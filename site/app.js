@@ -1189,7 +1189,7 @@
   async function renderFav() {
     const view = $('#view');
     const keys = [...S.favs].filter((k) => !S.nopeCodes.has(k));
-    const empty = () => view.replaceChildren(PUSH && PUSH.state() === 'on' ? PUSH.box() : '', h('p', { class: 'state' }, h('b', null, '還沒有收藏的遊戲'), '在清單或比價畫面按星號就會收進這裡，之後打開就能看到它們在各地區有沒有特價。'), nopeSection() || '');
+    const empty = () => view.replaceChildren(PUSH ? PUSH.box() : '', h('p', { class: 'state' }, h('b', null, '還沒有收藏的遊戲'), '在清單或比價畫面按星號就會收進這裡，之後打開就能看到它們在各地區有沒有特價。'), nopeSection() || '');
     if (!keys.length) return empty();
     view.replaceChildren(h('p', { class: 'state', text: '正在整理收藏的遊戲…' }));
     const entries = await Promise.all(keys.map((k) => getEntry(k).catch(() => undefined)));
