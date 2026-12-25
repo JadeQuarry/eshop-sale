@@ -1,8 +1,9 @@
 rules_version = '2';
-// SSShop 玩家標籤與全站設定的安全規則。貼到 Firebase 主控台的 Firestore →「規則」，按「發布」。
+// SSShop 與 SSShop PC 共用的安全規則：玩家標籤、全站設定、管理員名單。
+// 貼到 Firebase 主控台的 Firestore →「規則」，按「發布」。兩個網站用同一個資料庫，規則只有這一份。
 service cloud.firestore {
   match /databases/{db}/documents {
-    // 管理者：admins 裡有一筆文件，文件 ID 就是那台裝置的代碼（只能在 Firebase 主控台新增）
+    // 管理者：admins 裡有一筆文件，文件 ID 就是那台裝置的代碼
     function isAdmin() {
       return request.auth != null && exists(/databases/$(db)/documents/admins/$(request.auth.uid));
     }
@@ -64,8 +65,41 @@ service cloud.firestore {
         && request.resource.data.at == request.time;
     }
 
+    // ── SSShop PC（Steam 版）：設定跟上面的分開存，寫法相同，多一種標籤 deck（Steam Deck） ──
+    function validPcSite(d) {
+      return d.keys().hasAll(['at']) && d.keys().hasOnly(['off', 'notice', 'block', 'cats', 'start', 'at'])
+        && d.at == request.time
+        && (!('off' in d) || (d.off is list && d.off.size() <= 6 && d.off.hasOnly(['adult', 'party', 'zh', 'deck', 'low', 'tags'])))
+        && (!('notice' in d) || (d.notice is map && d.notice.keys().hasOnly(['text', 'until']) && d.notice.text is string && d.notice.text.size() <= 160))
+        && (!('block' in d) || (d.block is list && d.block.size() <= 100))
+        && (!('cats' in d) || (d.cats is list && d.cats.size() <= 12))
+        && (!('start' in d) || (d.start is map && d.start.keys().hasOnly(['cc', 'sort'])));
+    }
+    match /config/pcsite {
+      allow get: if true;
+      allow create, update: if isAdmin() && validPcSite(request.resource.data);
+    }
+    match /config/pcgames {
+      allow get: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasAll(['g', 'at']) && request.resource.data.keys().hasOnly(['g', 'at'])
+        && request.resource.data.g is map && request.resource.data.g.size() <= 2000
+        && request.resource.data.at == request.time;
+    }
+
+    // 管理員名單：note＝這台裝置的名稱、by＝由哪一台加進來的
+    function validAdmin(uid, d) {
+      return uid.matches('[A-Za-z0-9]{20,40}')
+        && d.keys().hasAll(['note', 'by', 'at']) && d.keys().hasOnly(['note', 'by', 'at'])
+        && d.note is string && d.note.size() <= 40
+        && d.by == request.auth.uid && d.at == request.time;
+    }
     match /admins/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid; // 只能查自己是不是管理者
+      // 已經是管理者的裝置，可以看名單、加新的裝置、移除別台；不能移除自己，免得最後一台也沒了
+      allow list: if isAdmin();
+      allow create: if isAdmin() && validAdmin(uid, request.resource.data);
+      allow delete: if isAdmin() && uid != request.auth.uid;
     }
   }
 }
