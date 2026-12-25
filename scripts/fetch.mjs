@@ -16,6 +16,7 @@ import { mergeInfo, isParty } from './lib/info.mjs';
 
 // 香港官方商品頁讀法的版本：有改動（例如開始記分級）就加一，舊版讀回來不完整的會重讀一次
 const HK_PARSER = 2;
+const JP_PARSER = 2; // 日本商店的讀法版本，同上
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -495,7 +496,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         const it = res.ok ? parseJpProduct(res.text) : null;
         if (it) {
           setName('jp', { off: o, ...it });
-          jpDetail[o] = { ...(it.info || {}), day: dayNum };
+          jpDetail[o] = { ...(it.info || {}), day: dayNum, pv: JP_PARSER };
           looked++;
         }
       });
@@ -560,7 +561,9 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
 
   // 5c-2. 日本：補特價中遊戲的詳細資料（規格表的語言、人數、遊玩模式，以及截圖）。順便用規格表的語言清單更正「有沒有中文」。
   {
-    const cand = [...saleOffs.jp].filter((o) => names.jp[o] && !jpDetail[o]).slice(0, jp.blocked ? 0 : lim('JP_DETAIL_LOOKUPS'));
+    // 舊讀法什麼都沒讀到的（多半是要先確認年齡的頁面）重讀一次，把原因記清楚
+    const stale = (o) => !!jpDetail[o] && !jpDetail[o].L && jpDetail[o].pv !== JP_PARSER;
+    const cand = [...saleOffs.jp].filter((o) => names.jp[o] && (!jpDetail[o] || stale(o))).sort((a, b) => stale(b) - stale(a)).slice(0, jp.blocked ? 0 : lim('JP_DETAIL_LOOKUPS'));
     let got = 0;
     let fails = 0;
     let stop = false;
@@ -569,11 +572,11 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
       const res = await http.get(URLS.jpItem(BASE + o));
       const it = res.ok ? parseJpProduct(res.text) : null;
       if (it) {
-        jpDetail[o] = { ...(it.info || {}), day: dayNum };
+        jpDetail[o] = { ...(it.info || {}), day: dayNum, pv: JP_PARSER };
         if (it.zh === 0 || it.zh === 1) names.jp[o][3] = it.zh;
         got++;
       } else if (res.status === 404 || res.ok) {
-        jpDetail[o] = { day: dayNum }; // 沒有這個商品頁：記下來，不要每次都重查
+        jpDetail[o] = { day: dayNum, pv: JP_PARSER }; // 沒有這個商品頁：記下來，不要每次都重查
       } else {
         fails++;
         if (res.blocked || (got === 0 && fails >= 20)) stop = true;

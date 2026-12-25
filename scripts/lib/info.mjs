@@ -223,10 +223,13 @@ export function jpInfo(html, rows = jpSpecRows(html)) {
     seen.add(m[2]);
     shots.push('j:' + m[1]);
   }
+  // CERO Z（18 歲以上）的遊戲，日本商店也要先確認年齡：照實記下來，畫面一律不存
+  const adult = /"c_(?:original_)?needsAgeGate":true/.test(page) || /"c_rating":"Z"/.test(page);
   const fi = page.indexOf('対応機能について');
   const feat = fi >= 0 ? stripText(page.slice(fi, fi + 700)) : '';
   return clean({
-    s: shots.slice(0, 10),
+    s: adult ? [] : shots.slice(0, 10),
+    ag: adult ? 18 : 0,
     L: langsFromJa(langNames),
     pub: val('メーカー'),
     pl: people('プレイ人数'),
@@ -256,7 +259,8 @@ export function mergeInfo({ hk = null, eu = null, jp = null } = {}) {
     // 官方列為 18 歲以上、要先確認年齡的遊戲：不論哪一區的畫面都不放，app 會說明原因並連到官方頁面
     s: a.ag ? null : a.s && a.s.length ? a.s : c.s,
     v: a.ag ? null : a.v,
-    ag: a.ag,
+    ag: a.ag, // 香港官方列為 18 歲以上
+    agj: c.ag, // 日本官方列為 18 歲以上（CERO Z）
     L: Object.keys(L).length ? L : null,
     pub: a.pub || b.pub || c.pub,
     dev: b.dev,

@@ -433,6 +433,37 @@ test('玩家標籤：整理文字與統計', () => {
   assert.deepEqual(tally(docs, 'a'), [{ t: 'Coop', n: 2, mine: true }, { t: '好玩', n: 1, mine: false }], '大小寫視為同一個，同一個人只算一次');
 });
 
+test('日本列為 18 歲以上（CERO Z）的遊戲：記下原因、不存畫面，舊資料會重讀一次', async () => {
+  const one = parseJpProduct(jpItemPage({ name: 'Dead by Daylight', id: 70010000016125, plat: 1, hero: 'https://store-jp.nintendo.com/x.jpg', adult: true, shots: [['dw8dcac88b', 'b'.repeat(64)]] }));
+  assert.equal(one.name, 'Dead by Daylight');
+  assert.deepEqual(one.info, { ag: 18 });
+  const m = mergeInfo({ hk: { s: ['a'.repeat(64)], L: ['ja'] }, jp: one.info });
+  assert.equal(m.s.length, 1, '香港沒有列 18 歲以上時，香港頁面公開的畫面照常顯示');
+  assert.equal(m.agj, 18);
+  const now = new Date('2026-12-24T12:00:00Z');
+  const world = createWorld({ now });
+  const dirs = await tmpDirs();
+  assert.ok(world.adultJp, '測試資料裡要有一款');
+  await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
+  const file = path.join(dirs.stateDir, 'detail-jp.json');
+  const off = world.adultJp.ids.jp;
+  const first = await readJson(file);
+  assert.equal(first[off].ag, 18);
+  const row = (await readJson(path.join(dirs.outDir, 'sale', 'JP.json'))).items.find((r) => r[0] === off);
+  const meta = await readJson(path.join(dirs.outDir, 'meta.json'));
+  const info = (await readJson(path.join(dirs.outDir, 'info', shardOf(row[11], meta.infoShards) + '.json')))[row[11]];
+  assert.equal(info.agj, 18);
+  assert.equal(info.s, undefined);
+  await fs.writeFile(file, JSON.stringify({ ...first, [off]: { day: first[off].day } })); // 舊讀法留下的樣子
+  const next = new Date(now.getTime() + 86400000);
+  await run({ http: fastHttp(world), ...dirs, aliases, now: next, log: () => {}, env: ENV });
+  assert.equal((await readJson(file))[off].ag, 18, '重讀後要記下原因');
+  const before = world.calls['store-jp.nintendo.com'] || 0;
+  const third = await run({ http: fastHttp(world), ...dirs, aliases, now: new Date(next.getTime() + 86400000), log: () => {}, env: ENV }).then(() => readJson(path.join(dirs.outDir, 'meta.json')));
+  assert.equal(third.status.sources.jpDetail.looked, 0, '已經記清楚的不用再讀');
+  assert.ok((world.calls['store-jp.nintendo.com'] || 0) - before < 10);
+});
+
 test('容錯：商店網站擋連線時照樣完成，並留下說明', async () => {
   const now = new Date('2026-12-24T12:00:00Z');
   const world = createWorld({ now, block: ['store-jp.nintendo.com', 'ec.nintendo.com', 'www.nintendo.com'] });
