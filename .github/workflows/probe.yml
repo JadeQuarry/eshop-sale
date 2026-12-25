@@ -1,0 +1,36 @@
+name: 調查資料來源
+
+# 手動執行：跑一支 scripts/ci/ 底下的調查腳本，結果直接印在執行紀錄裡。
+# 只讀取、不寫回任何東西，也不會發布網站，可以和例行更新同時跑。
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: scripts/ci/ 底下的腳本名稱（不含 .mjs）
+        required: false
+        default: explore
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: 執行調查腳本
+        env:
+          SCRIPT: ${{ inputs.script }}
+        run: |
+          if [[ "$SCRIPT" =~ ^[A-Za-z0-9-]+$ ]] && [ -f "scripts/ci/$SCRIPT.mjs" ]; then
+            node "scripts/ci/$SCRIPT.mjs"
+          else
+            echo "找不到腳本：$SCRIPT"
+            exit 1
+          fi
