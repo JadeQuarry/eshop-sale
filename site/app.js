@@ -98,19 +98,40 @@
     if (p[1] === ':' && IMG[p[0]]) return IMG[p[0]](p.slice(2));
     return /^https:\/\//.test(p) ? p : '';
   }
-  // 縮圖：先放一塊帶首字的色塊，圖片載得到才蓋上去（載不到就維持色塊）
+  // 同一張圖的備用網址：指定的縮圖尺寸剛好沒有時，改要同一個官方主機上的另一種尺寸
+  const IMG_ALT = {
+    n: (r) => ['https://img-eshop.cdn.nintendo.net/i/' + r + '?w=1000'],
+    j: (r) => [IMG.j(r).replace('?sw=240', '')],
+    u: (r) => ['https://assets.nintendo.com/image/upload/q_auto/f_auto/' + r],
+    a: (r) => ['https://assets.nintendo.eu/image/private/f_auto,q_auto,w_500/' + r],
+    c: (r) => ['https://images.ctfassets.net/o5v89n4kg6h4/' + r],
+    l: (r) => [IMG.t(r)],
+    t: (r) => [IMG.l(r)],
+  };
+  function imgUrls(p) {
+    const first = imgUrl(p);
+    if (!first) return [];
+    const alt = p[1] === ':' && IMG_ALT[p[0]] ? IMG_ALT[p[0]](p.slice(2)) : [];
+    return [first, ...alt];
+  }
+  // 縮圖：先放一塊帶首字的色塊，圖片載得到才蓋上去（第一個網址載不到就換備用的，都不行才維持色塊）
   function thumb(packed, title) {
     const t = String(title || '?').trim();
     let hue = 0;
     for (const ch of t) hue = (hue * 31 + ch.codePointAt(0)) % 360;
     const box = h('span', { class: 'thumb', 'aria-hidden': 'true' }, t.charAt(0).toUpperCase());
     box.style.background = `hsl(${hue} 38% 46%)`;
-    const url = S.meta && S.meta.sample ? '' : imgUrl(packed); // 範例資料的圖片網址是假的，不用去載
-    if (url) {
+    const urls = S.meta && S.meta.sample ? [] : imgUrls(packed); // 範例資料的圖片網址是假的，不用去載
+    if (urls.length) {
       const img = h('img', { alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+      let i = 0;
       img.addEventListener('load', () => img.classList.add('ok'));
-      img.addEventListener('error', () => img.remove());
-      img.src = url;
+      img.addEventListener('error', () => {
+        i++;
+        if (i < urls.length) img.src = urls[i];
+        else img.remove();
+      });
+      img.src = urls[0];
       box.append(img);
     }
     return box;
