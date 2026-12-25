@@ -1,0 +1,12 @@
+{
+  "name": "eshop-sale",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "任天堂 eShop 各地區特價查詢（個人用）",
+  "scripts": {
+    "update": "node scripts/fetch.mjs",
+    "test": "node --test scripts/test/*.test.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

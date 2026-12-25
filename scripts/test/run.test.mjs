@@ -1,0 +1,271 @@
+// 自動測試：node --test scripts/test/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createHttp } from '../lib/http.mjs';
+import { run } from '../fetch.mjs';
+import { createWorld, GAMES } from './mockworld.mjs';
+import { BASE } from '../lib/config.mjs';
+import { norm, latinTitle, splitEdition, imgHash, buildGroups } from '../lib/match.mjs';
+import { parseHkListing, parseJpListing, parseJpProduct, parseHkProduct, parseUsProduct, nameFromSlug, slugFromText, parseEuDoc, decodeEntities } from '../lib/sources.mjs';
+import { parsePrices, isSale } from '../lib/price.mjs';
+
+const aliases = JSON.parse(await fs.readFile(new URL('../aliases.json', import.meta.url), 'utf8'));
+const fastHttp = (world) => createHttp({ fetchImpl: world.fetchImpl, defaults: { concurrency: 8, gapMs: 0 }, sleep: async () => {}, retries: 2 });
+const ENV = { SCAN_MAX_OFFSET: '16000', FRONTIER_AHEAD: '1000', JP_LIST_MIN_MISSING: '5' };
+const readJson = async (f) => JSON.parse(await fs.readFile(f, 'utf8'));
+async function tmpDirs() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eshop-'));
+  return { root, stateDir: path.join(root, 'state'), outDir: path.join(root, 'data') };
+}
+
+test('名稱正規化與拆解', () => {
+  assert.equal(norm('The Legend of Zelda™: Breath of the Wild'), 'thelegendofzeldabreathofthewild');
+  assert.equal(norm('Pokémon Scarlet'), 'pokemonscarlet');
+  assert.equal(norm('マリオカート８ デラックス'), norm('マリオカート8 デラックス'));
+  assert.equal(norm('Mario & Luigi'), 'marioandluigi');
+  assert.equal(norm('Mario & Luigi', { and: false }), 'marioluigi');
+  assert.equal(latinTitle('雙人成行 (It Takes Two)'), 'It Takes Two');
+  assert.equal(latinTitle('潛水員戴夫 (DAVE THE DIVER) Nintendo Switch 2 Edition'), 'DAVE THE DIVER Nintendo Switch 2 Edition');
+  assert.equal(latinTitle('薩爾達傳說 智慧的再現'), '');
+  assert.equal(latinTitle('FIRE EMBLEM 無雙 風花雪月'), '');
+  assert.equal(latinTitle('Overcooked! All You Can Eat'), 'Overcooked! All You Can Eat');
+  assert.deepEqual(splitEdition('薩爾達傳說 曠野之息 Nintendo Switch 2 Edition'), { base: '薩爾達傳說 曠野之息', ed: true });
+  assert.deepEqual(splitEdition('X – Nintendo Switch 2 Edition'), { base: 'X', ed: true });
+  assert.equal(imgHash('https://x/y/e9f85d4cd497fb6a93f9ae2a27e239299fa1e751e53a3357bf35c13fa8d0812c_1791332897.jpg'), 'e9f85d4cd497fb6a93f9ae2a27e239299fa1e751e53a3357bf35c13fa8d0812c');
+});
+
+test('美區網址反推名稱', () => {
+  assert.equal(slugFromText('https://www.nintendo.com/us/store/products/minecraft-switch/'), 'minecraft-switch');
+  assert.deepEqual(nameFromSlug('minecraft-switch'), { name: 'Minecraft', plat: 1 });
+  assert.deepEqual(nameFromSlug('the-legend-of-zelda-breath-of-the-wild-switch'), { name: 'The Legend of Zelda Breath of the Wild', plat: 1 });
+  assert.deepEqual(nameFromSlug('mario-kart-world-switch-2'), { name: 'Mario Kart World', plat: 2 });
+});
+
+test('價格介面回應解析（依實測到的格式）', () => {
+  const j = { personalized: false, country: 'MX', prices: [
+    { title_id: 70010000000964, sales_status: 'onsale', regular_price: { amount: '$601.99', currency: 'MXN', raw_value: '601.99' }, discount_price: { amount: '$451.49', currency: 'MXN', raw_value: '451.49', start_datetime: '2026-12-21T17:00:00Z', end_datetime: '2027-01-04T07:59:59Z' } },
+    { title_id: 70010000063709, sales_status: 'not_found' },
+    { title_id: 70010000050752, sales_status: 'onsale', regular_price: { amount: 'TWD 1,339', currency: 'TWD', raw_value: '1339' }, gold_point: {} },
+  ] };
+  const r = parsePrices(j);
+  assert.equal(r.length, 2);
+  assert.deepEqual(r[0], { off: 964, st: 'onsale', reg: 601.99, sale: 451.49, start: Date.parse('2026-12-21T17:00:00Z') / 1000, end: Date.parse('2027-01-04T07:59:59Z') / 1000 });
+  const now = Date.parse('2026-12-24T12:00:00Z') / 1000;
+  assert.equal(isSale(r[0], now), true);
+  assert.equal(isSale(r[0], Date.parse('2027-01-05T00:00:00Z') / 1000), false, '過期的特價不算');
+  assert.equal(isSale(r[1], now), false);
+});
+
+test('歐洲清單欄位解析（依實測到的格式）', () => {
+  const d = { title: 'RIVE: Ultimate Edition', nsuid_txt: ['70010000000691'], product_code_txt: ['HACPAD87A'], playable_on_txt: ['HAC'], language_availability: ['japanese, english, spanish, french, german, italian, dutch, portuguese, russian, korean, chinese'], image_url_sq_s: 'https://www.nintendo.com/eu/media/images/11_square_images/games_18/x/SQ_x.jpg' };
+  assert.deepEqual(parseEuDoc(d), { off: 691, name: 'RIVE: Ultimate Edition', img: d.image_url_sq_s, plat: 1, zh: 1, code: 'HACPAD87A' });
+  assert.equal(parseEuDoc({ title: 'A', nsuid_txt: ['70010000100000'], playable_on_txt: ['BEE'], language_availability: ['english'] }).plat, 2);
+  assert.equal(parseEuDoc({ title: 'A', nsuid_txt: ['70010000100000'], playable_on_txt: ['BEE'], language_availability: ['english'] }).zh, 0);
+  assert.equal(parseEuDoc({ title: 'A' }), null);
+});
+
+test('香港商店清單頁解析（依實測到的結構）', () => {
+  const html = `<ol><li class="item product product-item"> <div class="product-item-info"> <img class="product-image-photo" src="https://store.nintendo.com.hk/media/catalog/product/cache/55351146f864384e20b16a2043f3a323/e/9/e9f85d4cd497fb6a93f9ae2a27e239299fa1e751e53a3357bf35c13fa8d0812c_1791332897.jpg"/>
+  <div class="category-product-item-released"> 發售日期：26.12.24</div> <strong class="product-item-name"> <a title="潛水員戴夫 (DAVE THE DIVER) Nintendo Switch 2 Edition" href="https://ec.nintendo.com/HK/zh/titles/70010000111456" target="_blank" class="product-item-link"> 潛水員戴夫 (DAVE THE DIVER) Nintendo Switch 2 Edition </a> </strong>
+  <div class="price-box price-final_price" data-product-id="38082"><span class="special-price"><span class="price">HKD 77</span></span><span class="old-price"><span class="price">HKD 140</span></span></div></div></li>
+  <li class="item product product-item"><strong class="product name product-item-name"> <a class="product-item-link" href="https://store.nintendo.com.hk/70010000121109"> 雙人成行 (It Takes Two) &amp; More </a> </strong></li></ol>`;
+  const { items } = parseHkListing(html);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].off, 111456);
+  assert.equal(items[0].name, '潛水員戴夫 (DAVE THE DIVER) Nintendo Switch 2 Edition');
+  assert.equal(items[0].plat, 2);
+  assert.match(items[0].img, /e9f85d4c.*\.jpg$/);
+  assert.equal(items[1].off, 121109);
+  assert.equal(items[1].name, '雙人成行 (It Takes Two) & More');
+  assert.equal(decodeEntities('A &amp; B &#x4e2d;&#25991;'), 'A & B 中文');
+});
+
+test('日本商店清單頁解析：資料區塊與備援', () => {
+  const data = { __PRELOADED_STATE__: { __reactQuery: { queries: [{ state: { data: { pagingInfo: { totalPages: 350 }, resultProducts: [
+    { id: '70010000102604', name: 'モンスターハンターワイルズ', imageUrl: { heroBanner: 'https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/-/Sites-all-master-catalog/ja_JP/dw069fc050/products/D70010000102604/heroBanner/aa.jpg?sw=550' }, productClassCode: 'BEE', variationMasterId: 'D70010000102604' },
+  ] } } }] } } };
+  const a = parseJpListing(`<html><script id="mobify-data" type="application/json">${JSON.stringify(data)}</script></html>`);
+  assert.equal(a.totalPages, 350);
+  assert.deepEqual(a.items[0], { off: 102604, name: 'モンスターハンターワイルズ', img: 'https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/-/Sites-all-master-catalog/ja_JP/dw069fc050/products/D70010000102604/heroBanner/aa.jpg', plat: 2 });
+  const b = parseJpListing(`<a class="x" href="/item/software/D70010000136581"><div><img class="h-full" alt="SUNSOFT is Back! レトロゲームセレクション2" src="https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/-/Sites-all-master-catalog/ja_JP/dw1/products/D70010000136581/squareHeroBanner/a18e9449b171a0730318467e851f302a2eb6cdaa82c3758f3ceecb9a7bb78cf0.jpg?sw=550"></div><p>ソフト</p></a>`);
+  assert.equal(b.items.length, 1);
+  assert.equal(b.items[0].name, 'SUNSOFT is Back! レトロゲームセレクション2');
+  assert.match(b.items[0].img, /squareHeroBanner\/a18e.*\.jpg$/);
+});
+
+test('商品頁解析（日本、香港、美國）', () => {
+  const jp = parseJpProduct(`<script type="application/ld+json">{"@context":"https://schema.org","@type":["Product","VideoGame"],"name":"レイトン教授と蒸気の新世界","gamePlatform":["Nintendo Switch 2"],"image":["https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/x/heroBanner/690b.jpg"]}</script><p>対応言語</p><p>日本語, 英語, 中国語 (簡体字), 中国語 (繁体字)</p>`);
+  assert.deepEqual(jp, { name: 'レイトン教授と蒸気の新世界', img: 'https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/x/heroBanner/690b.jpg', plat: 2, zh: 1 });
+  const hk = parseHkProduct(`<head><meta property="og:title" content="雙人成行 (It Takes Two)"><meta property="og:image" content="https://store.nintendo.com.hk/media/catalog/product/a.jpg?x=1"></head>`);
+  assert.deepEqual(hk, { name: '雙人成行 (It Takes Two)', img: 'https://store.nintendo.com.hk/media/catalog/product/a.jpg', plat: 1, zh: -1 });
+  const us = parseUsProduct(`<meta property="og:title" content="Minecraft for Nintendo Switch - Nintendo Official Site"><script type="application/ld+json">{"@context":"https://schema.org/","@graph":[{"@type":["VideoGame","Product"],"name":"Minecraft","image":"https://assets.nintendo.com/image/upload/q_auto/f_auto/store/software/switch/70010000000964/a28a"}]}</script>`);
+  assert.deepEqual(us, { name: 'Minecraft', img: 'https://assets.nintendo.com/image/upload/q_auto/f_auto/store/software/switch/70010000000964/a28a', plat: 1 });
+});
+
+test('跨區配對：別名、英文名、括號內英文名、Switch 2 Edition', () => {
+  const groups = buildGroups({
+    eu: [
+      { fam: 'eu', off: 1, name: 'The Legend of Zelda: Breath of the Wild', img: '', plat: 1, zh: 1 },
+      { fam: 'eu', off: 2, name: 'The Legend of Zelda: Breath of the Wild – Nintendo Switch 2 Edition', img: '', plat: 2, zh: 1 },
+      { fam: 'eu', off: 3, name: 'It Takes Two', img: '', plat: 1, zh: 1 },
+      { fam: 'eu', off: 4, name: 'Mario & Luigi: Brothership', img: '', plat: 1, zh: 1 },
+    ],
+    us: [{ fam: 'us', off: 11, name: 'The Legend of Zelda Breath of the Wild', img: '', plat: 1 }, { fam: 'us', off: 14, name: 'Mario and Luigi Brothership', img: '', plat: 1 }],
+    hk: [
+      { fam: 'hk', off: 21, name: '薩爾達傳說 曠野之息', img: '', plat: 1 },
+      { fam: 'hk', off: 22, name: '薩爾達傳說 曠野之息 Nintendo Switch 2 Edition', img: '', plat: 2 },
+      { fam: 'hk', off: 23, name: '雙人成行 (It Takes Two)', img: 'https://h/' + 'a'.repeat(64) + '_1.jpg', plat: 1 },
+      { fam: 'hk', off: 29, name: '只有香港賣的遊戲', img: '', plat: 1 },
+    ],
+    jp: [
+      { fam: 'jp', off: 31, name: 'ゼルダの伝説 ブレス オブ ザ ワイルド', img: '', plat: 1 },
+      { fam: 'jp', off: 33, name: 'イット・テイクス・トゥー', img: 'https://j/' + 'a'.repeat(64) + '.jpg', plat: 1 },
+    ],
+  }, aliases);
+  const by = (fam, off) => groups.find((g) => g.recs[fam] && g.recs[fam].off === off);
+  assert.deepEqual(Object.keys(by('eu', 1).recs).sort(), ['eu', 'hk', 'jp', 'us']);
+  assert.equal(by('eu', 1).recs.hk.off, 21);
+  assert.equal(by('eu', 2).recs.hk.off, 22, 'Switch 2 Edition 要對到 Switch 2 Edition');
+  assert.equal(by('eu', 3).recs.hk.off, 23);
+  assert.equal(by('eu', 3).recs.jp.off, 33, '日文名對不上時，靠相同的封面圖指紋配對');
+  assert.equal(by('eu', 4).recs.us.off, 14, '& 與 and 視為相同');
+  assert.deepEqual(Object.keys(by('hk', 29).recs), ['hk']);
+  assert.equal(by('eu', 1).key, 'e1');
+});
+
+test('完整流程：第一次執行', async () => {
+  const now = new Date('2026-12-24T12:00:00Z');
+  const world = createWorld({ now });
+  const dirs = await tmpDirs();
+  const meta = await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
+
+  assert.equal(meta.countries.length, 22);
+  assert.ok(meta.countries.every((c) => c.ok), '所有地區都應該成功');
+  for (const cc of ['TW', 'HK', 'JP', 'US', 'MX', 'GB', 'ZA']) assert.ok(meta.countries.find((c) => c.cc === cc).n > 10, cc + ' 應該有特價清單');
+  assert.equal(meta.status.warnings.length, 0);
+  assert.equal(meta.games >= GAMES.length - 2, true);
+
+  // 特價清單內容：金額、折扣、截止時間都要對得上假資料
+  const tw = await readJson(path.join(dirs.outDir, 'sale', 'TW.json'));
+  const g0 = world.games[0];
+  for (const it of tw.items) {
+    const [off, title, , img, reg, sale, end, start, plat, z, lw, key] = it;
+    const g = world.byFamOff.hk.get(off);
+    assert.ok(g && g.tw, '台灣清單只會有台灣有上架的遊戲');
+    assert.equal(title, g.zh);
+    assert.ok(sale < reg && sale > 0);
+    assert.equal(end, g.sale.tw.end);
+    assert.equal(start, g.sale.tw.start);
+    assert.equal(plat, g.plat);
+    assert.equal(lw, 0, '剛開始追蹤時不該標史低');
+    assert.ok(img.startsWith('h:'), '圖片網址應壓縮成短代碼');
+    assert.ok(/^[euhj][0-9a-z]+$/.test(key));
+    // 有配到歐版資料（代碼 e 開頭）且歐版標示有中文 → 1；只憑中文商品名推定 → 2
+    const han = /[\u3400-\u9fff]/.test(g.zh);
+    assert.equal(z, key.startsWith('e') && g.zhOk ? 1 : han ? 2 : 0, g.en);
+  }
+  assert.equal(tw.items.length, world.games.filter((g) => g.tw && g.sale.tw).length);
+
+  // 跨區比價：曠野之息應該四個家族全部串起來
+  const key = 'e' + g0.ids.eu.toString(36);
+  let entry = null;
+  for (let i = 0; i < meta.shards; i++) {
+    const shard = await readJson(path.join(dirs.outDir, 'cmp', i + '.json'));
+    if (shard[key]) entry = shard[key];
+  }
+  assert.ok(entry, '找不到曠野之息的比價資料');
+  assert.deepEqual(entry.n, ['薩爾達傳說 曠野之息', 'The Legend of Zelda: Breath of the Wild', 'ゼルダの伝説 ブレス オブ ザ ワイルド']);
+  assert.equal(Object.keys(entry.c).length, 22, '22 個地區都要有價格');
+  assert.equal(entry.c.US[0], g0.ids.us);
+  assert.equal(entry.c.JP[0], g0.ids.jp);
+  assert.equal(entry.c.US[1], 59.99);
+  assert.equal(entry.z, 1);
+
+  // 美區：名稱來自轉址，顯示時改用歐版正式名稱
+  const us = await readJson(path.join(dirs.outDir, 'sale', 'US.json'));
+  const zel = us.items.find((x) => x[0] === world.games[1].ids.us);
+  if (zel) assert.equal(zel[1], 'The Legend of Zelda: Tears of the Kingdom');
+  for (const it of us.items) assert.equal(it[2] === '' || /[\u3400-\u9fff]/.test(it[2]), true, '美區副標題是中文名或留空');
+
+  // 日本獨賣的遊戲：有列在日本清單，但不會亂配到別區
+  const jp = await readJson(path.join(dirs.outDir, 'sale', 'JP.json'));
+  const momo = world.games.find((g) => g.jpOnly && g.sale.jp);
+  if (momo) {
+    const row = jp.items.find((x) => x[0] === momo.ids.jp);
+    assert.ok(row);
+    assert.ok(row[11].startsWith('j'));
+    assert.equal(row[12], '', '沒有別區可比時不該顯示「他區更便宜」');
+  }
+
+  // 「他區更便宜」：金額必須真的比較低
+  const gb = await readJson(path.join(dirs.outDir, 'sale', 'GB.json'));
+  let hints = 0;
+  for (const it of gb.items) {
+    if (!it[12]) continue;
+    hints++;
+    assert.ok(it[13] < it[5] * meta.rates.GBP, '提示的他區價格要比本區便宜');
+    assert.notEqual(it[12], 'GB');
+  }
+  assert.ok(hints > 0);
+
+  // 狀態有存下來
+  const ids = await readJson(path.join(dirs.stateDir, 'ids.json'));
+  assert.equal(ids.us.fullScan, '2026-12-24');
+  assert.equal(ids.jp.ids.length, GAMES.length);
+  const search = await readJson(path.join(dirs.outDir, 'search.json'));
+  assert.ok(search.some((r) => r[1] === '薩爾達傳說 王國之淚' && r[2] === 'The Legend of Zelda: Tears of the Kingdom'));
+});
+
+test('完整流程：隔天只做日常更新，20 天後更低價會標史低', async () => {
+  const dirs = await tmpDirs();
+  const d1 = new Date('2026-12-01T12:00:00Z');
+  const w1 = createWorld({ now: d1, saleSeed: 3 });
+  await run({ http: fastHttp(w1), ...dirs, aliases, now: d1, log: () => {}, env: ENV });
+  const fullCalls = w1.calls['api.ec.nintendo.com'];
+
+  const d2 = new Date('2026-12-02T12:00:00Z');
+  const w2 = createWorld({ now: d2, saleSeed: 3 });
+  const m2 = await run({ http: fastHttp(w2), ...dirs, aliases, now: d2, log: () => {}, env: ENV });
+  assert.ok(w2.calls['api.ec.nintendo.com'] < fullCalls / 3, `日常更新的查詢次數應該少很多（${w2.calls['api.ec.nintendo.com']} vs ${fullCalls}）`);
+  assert.equal(m2.status.sources['ids-us'].full, false);
+  assert.equal(w2.calls['ec.nintendo.com'] || 0, 0, '已經認得的美區遊戲不用再查一次');
+  assert.equal(m2.since, '2026-12-01');
+
+  const d3 = new Date('2026-12-21T12:00:00Z');
+  const w3 = createWorld({ now: d3, saleSeed: 3, deeper: 5 });
+  const m3 = await run({ http: fastHttp(w3), ...dirs, aliases, now: d3, log: () => {}, env: ENV });
+  assert.equal(m3.status.sources['ids-us'].full, true, '超過 7 天要重新完整掃描');
+  const hk = await readJson(path.join(dirs.outDir, 'sale', 'HK.json'));
+  assert.ok(hk.items.length > 5);
+  assert.ok(hk.items.every((x) => x[10] === 1), '比之前更低的特價應全部標為史低');
+
+  const d4 = new Date('2026-12-22T12:00:00Z');
+  const w4 = createWorld({ now: d4, saleSeed: 3, deeper: 0 });
+  await run({ http: fastHttp(w4), ...dirs, aliases, now: d4, log: () => {}, env: ENV });
+  const hk4 = await readJson(path.join(dirs.outDir, 'sale', 'HK.json'));
+  assert.ok(hk4.items.every((x) => x[10] === 0), '價格回到比史低高時不該標史低');
+});
+
+test('容錯：商店網站擋連線時照樣完成，並留下說明', async () => {
+  const now = new Date('2026-12-24T12:00:00Z');
+  const world = createWorld({ now, block: ['store.nintendo.com.hk', 'store-jp.nintendo.com', 'ec.nintendo.com'] });
+  const dirs = await tmpDirs();
+  const meta = await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
+  assert.equal(meta.status.warnings.length, 3);
+  assert.equal(meta.countries.find((c) => c.cc === 'GB').n > 10, true, '歐洲不受影響');
+  assert.equal(meta.countries.find((c) => c.cc === 'HK').n, 0);
+  assert.equal(meta.countries.find((c) => c.cc === 'JP').n, 0);
+  assert.ok(world.calls['ec.nintendo.com'] <= 40, '被擋時要盡早停手，不要一直重試');
+  assert.ok(world.calls['store.nintendo.com.hk'] <= 6);
+});
+
+test('容錯：價格介面大量失敗時整次放棄，不輸出不完整資料', async () => {
+  const now = new Date('2026-12-24T12:00:00Z');
+  const world = createWorld({ now, priceFailRate: 0.6 });
+  const dirs = await tmpDirs();
+  await assert.rejects(() => run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV }), /查詢失敗/);
+  await assert.rejects(() => fs.access(path.join(dirs.outDir, 'meta.json')), '失敗時不應寫出資料');
+});

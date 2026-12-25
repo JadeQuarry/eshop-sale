@@ -1,0 +1,6 @@
+# 這些都是程式自動產生的，不用放進版本庫
+node_modules/
+state/
+site/data/
+preview/
+.DS_Store

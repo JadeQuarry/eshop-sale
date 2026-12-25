@@ -1,0 +1,15 @@
+{
+  "name": "eShop 比價盒",
+  "short_name": "比價盒",
+  "description": "任天堂 eShop 各地區特價查詢與跨區比價（非官方）",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f8",
+  "theme_color": "#121826",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
