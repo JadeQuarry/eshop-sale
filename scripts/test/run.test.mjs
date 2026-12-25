@@ -193,7 +193,8 @@ test('完整流程：第一次執行', async () => {
     assert.deepEqual(info.L, { h: ['ja', 'en', 'es', 'zh-Hans', 'zh-Hant'], e: ['ja', 'en', 'es', 'fr', 'de', 'it', 'ko', 'zh'] });
     assert.equal(info.s.length, 3);
     assert.ok(info.d.startsWith(g.zh) && info.d.length <= 121 && !info.d.includes('不應該出現'));
-    assert.deepEqual(info.g, ['動作', '冒險']);
+    // 類型以港台頁面為主；歐洲官方有列派對而港台沒列時補在後面
+    assert.deepEqual(info.g, g.i % 5 === 2 ? ['動作', '派對'] : g.i % 5 === 1 ? ['動作', '冒險', '派對'] : ['動作', '冒險']);
     assert.equal(info.rd, '2024-03-01');
     assert.equal(info.ar, 'PEGI 12');
     assert.equal(info.day, undefined, '內部用的日期不輸出');
@@ -306,6 +307,25 @@ test('完整流程：第一次執行', async () => {
   assert.equal(Object.keys(twState).length, world.games.filter((g) => g.tw).length, '各國價格要存進狀態，下次才能接著用');
   assert.equal(ids.jp.ids.length, world.games.filter((g) => g.ids.jp !== undefined).length);
   const search = await readJson(path.join(dirs.outDir, 'search.json'));
+  // 「派對」：港台或歐洲的官方類型有列就要標，清單、比價、搜尋三處要一致；其他遊戲不能標到
+  {
+    const sh = (k) => shardOf(k, meta.shards);
+    const hk = await readJson(path.join(dirs.outDir, 'sale', 'HK.json'));
+    let yes = 0, no = 0;
+    for (const row of hk.items) {
+      const g = world.games.find((x) => x.ids.hk === row[0]);
+      if (!g || g.gone) continue;
+      const want = g.i % 5 === 2 || (g.i % 5 === 1 && g.ids.eu !== undefined && !g.hkOnly) ? 1 : 0;
+      const entry = (await readJson(path.join(dirs.outDir, 'cmp', sh(row[11]) + '.json')))[row[11]];
+      assert.equal(row[15], entry.y || 0, `${g.zh} 清單與比價的派對標記要一致`);
+      const s = search.find((x) => x[0] === row[11]);
+      assert.equal((s && s[4]) || 0, entry.y || 0, `${g.zh} 搜尋的派對標記要一致`);
+      if (want && row[11][0] === 'e') { assert.equal(row[15], 1, `${g.zh} 應該標派對`); yes++; }
+      if (!want) { assert.equal(row[15], 0, `${g.zh} 不應該標派對`); no++; }
+    }
+    assert.ok(yes >= 2 && no >= 5, `派對 ${yes} 款、非派對 ${no} 款`);
+    assert.ok(meta.status.party.games > 0 && meta.status.party.sale.HK > 0);
+  }
   assert.ok(search.some((r) => r[1] === '薩爾達傳說 王國之淚' && r[2] === 'The Legend of Zelda: Tears of the Kingdom'));
 });
 

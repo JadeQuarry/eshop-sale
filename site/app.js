@@ -52,7 +52,7 @@
 
   const S = {
     tab: 'sale', cc: store.get('cc', 'TW'), sort: store.get('sort', 'pct'), plat: store.get('plat', 0),
-    zh: false, low: false, best: false, q: '', sq: '', hideAdult: store.get('hideAdult', true),
+    zh: false, low: false, best: false, party: false, q: '', sq: '', hideAdult: store.get('hideAdult', true),
     nopes: store.get('nope', []), nopeCodes: new Set(),
     favs: new Set(store.get('fav', [])), meta: null, sale: {}, shards: {}, infoShards: {}, search: null, searchNorm: null, limit: 40,
   };
@@ -290,7 +290,7 @@
     const input = h('input', { type: 'search', id: 'saleFilter', placeholder: '在這個地區的特價裡找遊戲', autocomplete: 'off', enterkeyhint: 'search', 'aria-label': '在這個地區的特價裡找遊戲', value: S.q,
       oninput: (ev) => { S.q = ev.target.value; updateList(true); } });
     const filters = h('div', { class: 'filters' }, seg, sort,
-      toggle('zh', '有中文', '只看標示有中文或推定有中文的遊戲'), toggle('low', '史低', '只看目前是追蹤以來最低價的遊戲'), toggle('best', '這區最便宜', '只看在這個地區買最划算的遊戲'),
+      toggle('zh', '有中文', '只看標示有中文或推定有中文的遊戲'), toggle('party', '派對', '只看任天堂官方類型列為派對的遊戲'), toggle('low', '史低', '只看目前是追蹤以來最低價的遊戲'), toggle('best', '這區最便宜', '只看在這個地區買最划算的遊戲'),
       h('button', { type: 'button', class: 'toggle', title: '依遊戲名稱裡的字眼判斷，可能有漏網或誤判', 'aria-pressed': String(S.hideAdult), onclick: (ev) => { S.hideAdult = !S.hideAdult; store.set('hideAdult', S.hideAdult); ev.currentTarget.setAttribute('aria-pressed', String(S.hideAdult)); updateList(true); } }, '隱藏成人向'),
       h('div', { class: 'field' }, input));
     const count = h('p', { class: 'count', 'aria-live': 'polite' });
@@ -339,7 +339,7 @@
     const pct = (r) => 1 - r[5] / r[4];
     // 不喜歡的遊戲當作不存在；成人向的依開關決定
     const shown = data.items.filter((r) => !isNope(r[11], cc, r[0]));
-    const rows = shown.filter((r) => (!S.hideAdult || !isAdultName(r[1], r[2], r[14])) && (!S.plat || r[8] === S.plat) && (!S.zh || r[9] > 0) && (!S.low || r[10]) && (!S.best || !r[12]) && (!q || normQ(r[1] + r[2] + (r[14] || '')).includes(q)));
+    const rows = shown.filter((r) => (!S.hideAdult || !isAdultName(r[1], r[2], r[14])) && (!S.plat || r[8] === S.plat) && (!S.zh || r[9] > 0) && (!S.low || r[10]) && (!S.party || r[15] === 1) && (!S.best || !r[12]) && (!q || normQ(r[1] + r[2] + (r[14] || '')).includes(q)));
     const by = {
       pct: (a, b) => pct(b) - pct(a) || a[5] - b[5],
       price: (a, b) => a[5] - b[5],
@@ -368,8 +368,10 @@
     saleDom.list.append(...next.map((r) => card(r, c)));
   }
 
+  const partyTag = () => h('span', { class: 'tag party', title: '任天堂官方類型列為派對遊戲', text: '派對' });
+
   function card(r, c) {
-    const [, title, sub, img, reg, sale, end, , plat, z, lw, key, bestCC, bestTwd] = r;
+    const [, title, sub, img, reg, sale, end, , plat, z, lw, key, bestCC, bestTwd, , party] = r;
     const pct = Math.round((1 - sale / reg) * 100);
     const when = endText(end);
     const isTw = c.cur === 'TWD';
@@ -385,6 +387,7 @@
         h('span', { class: 'tag pct', text: `−${pct}%` }),
         lw ? h('span', { class: 'tag low', title: '目前是開始追蹤以來的最低價', text: '史低' }) : null,
         z === 1 ? h('span', { class: 'tag zh', title: '資料標示有中文', text: '中文' }) : z === 2 ? h('span', { class: 'tag zh maybe', title: '依其他地區版本或中文商品名推定，購買前請確認', text: '中文？' }) : null,
+        party ? partyTag() : null,
         plat === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : null,
         when.text ? h('span', { class: 'when' + (when.soon ? ' soon' : ''), text: when.text }) : null));
     const li = h('li', { class: 'card' }, main, starBtn(key, 'star'), nopeBtn(key, title, c.cc, r[0], 'nope'));
@@ -516,6 +519,7 @@
     const chips = [
       entry.p === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : h('span', { class: 'tag', text: 'Switch' }),
       entry.z === 1 ? h('span', { class: 'tag zh', text: '有中文' }) : entry.z === 2 ? h('span', { class: 'tag zh maybe', text: '可能有中文' }) : null,
+      entry.y ? partyTag() : null,
       rows.some((x) => x.sale) ? h('span', { class: 'tag pct', text: '特價中' }) : null,
     ];
     const best = cheapest
@@ -855,11 +859,11 @@
       }
       count.textContent = hits.length >= 80 ? '符合的遊戲很多，先顯示前 80 款，可以再多打幾個字。' : `找到 ${hits.length} 款`;
       if (!hits.length) return out.replaceChildren(h('p', { class: 'state' }, h('b', null, '找不到符合的遊戲'), '換個寫法試試，例如改用英文原名。'));
-      out.replaceChildren(...hits.map(([key, title, alt, plat]) =>
+      out.replaceChildren(...hits.map(([key, title, alt, plat, party]) =>
         h('div', { class: 'card' },
           h('button', { type: 'button', class: 'result', onclick: () => openGame(key, title, '') },
             h('span', { class: 'title', text: title }),
-            h('span', { class: 'meta' }, alt ? h('span', { text: alt }) : null, plat === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : null)),
+            h('span', { class: 'meta' }, alt ? h('span', { text: alt }) : null, party ? partyTag() : null, plat === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : null)),
           starBtn(key, 'star'))));
     }
     if (!S.search) {
@@ -917,6 +921,7 @@
             h('span', { class: 'title', text: name }),
             h('span', { class: 'meta' },
               best ? h('span', null, '最便宜：', h('span', { class: 'cc' }, best.c.cc), ` ${best.c.name} ${best.c.cur === 'TWD' ? '' : '約 '}NT$`, h('b', null, nt(best.twd))) : null,
+              e.y ? partyTag() : null,
               onSale ? h('span', { class: 'onsale', text: `${onSale} 個地區特價中` }) : h('span', { text: '目前沒有特價' }))),
           starBtn(k, 'star'));
       })),
@@ -945,6 +950,7 @@
         h('ul', null,
           h('li', null, h('span', { class: 'tag zh', text: '中文' }), ' 資料明確標示有中文。'),
           h('li', null, h('span', { class: 'tag zh maybe', text: '中文？' }), ' 推定有中文（其他地區的版本有中文，或商店用中文名稱販售）。不同地區的版本內容可能不同，購買前請再確認。'),
+          h('li', null, partyTag(), ' 任天堂官方把它歸在「派對」類型。按「特價」頁的「派對」可以只看這些；只在日本或美洲販售的遊戲沒有類型資料，不會標。'),
           h('li', null, h('span', { class: 'tag low', text: '史低' }), ` 目前是 ${m.since} 開始追蹤以來的最低價。追蹤滿 ${m.histMinDays} 天後才會出現。`),
           h('li', null, '綠色的「更便宜」提示：同一款遊戲在別的地區換算後比較便宜。'))),
       h('section', null, h('h2', null, '資料狀態'),

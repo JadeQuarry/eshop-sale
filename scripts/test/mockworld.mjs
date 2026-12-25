@@ -121,7 +121,7 @@ export function hkTitlePage(o) {
   const ld = {
     '@context': 'https://schema.org', '@type': 'VideoGame', gamePlatform: platName, image: o.hero, name: o.name, author: o.publisher || 'Nintendo',
     description: o.desc || `${o.name}的官方介紹第一句。\n這裡是第二句，說明遊戲的玩法與特色，讓介紹文字夠長。\n\n■第三段：更多說明文字，用來確認程式只會留下開頭的一小段，其餘的要到官方頁面才看得到。\n第四段繼續補充各種模式、角色與收集要素的說明，把篇幅拉長到超過擷取的長度。這一句是多出來的部分，不應該出現在資料檔裡。`,
-    genre: '動作 / 冒險', inLanguage: codes, contentRating: 'HK NONE',
+    genre: o.party ? '動作 / 派對' : '動作 / 冒險', inLanguage: codes, contentRating: 'HK NONE',
     offers: { '@type': 'Offer', price: '329', priceCurrency: 'HKD', availabilityStarts: '2024-03-01' }, fileSize: size, datePublished: '2024-03-01',
   };
   // 香港列為第 II 類（18 歲以上）的遊戲：伺服器給的頁面主體是空的（瀏覽器上會先問年齡），
@@ -243,7 +243,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
     image_url_sq_s: `https://www.nintendo.com/eu/media/images/11_square_images/games_18/sample/SQ_${slugify(g.en)}_image500w.jpg`,
     url: `/en-gb/Games/Nintendo-Switch-games/${slugify(g.en)}-${1000 + g.i}.html`,
     dates_released_dts: ['2024-01-01T00:00:00Z'],
-    publisher: 'Nintendo', developer: g.i % 2 ? 'Sample Studio' : 'Nintendo', pretty_game_categories_txt: ['Action', 'Adventure'], players_to: 4,
+    publisher: 'Nintendo', developer: g.i % 2 ? 'Sample Studio' : 'Nintendo', pretty_game_categories_txt: g.i % 5 === 1 ? ['Action', 'Party'] : ['Action', 'Adventure'], players_to: 4,
     pretty_agerating_s: 'PEGI 12', datasize_readable_txt: ['13.5 GB'], play_mode_tv_mode_b: true, play_mode_tabletop_mode_b: true, play_mode_handheld_mode_b: true,
     cloud_saves_b: true, demo_availability: false, amiibo_b: g.i % 2 === 0, excerpt: `Official short description of ${g.en}. `, application_id_s: '0100' + (g.i + 1).toString(16).padStart(8, '0') + 'a000',
   }));
@@ -290,6 +290,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
       name: g.zh, plat: g.plat, hero: eshopImg(g), zh: !!g.zhOk, aid: appId(g),
       shots: [1, 2, 3].map((k) => fakeHash(5000 + g.i * 3 + k)), videos: g.i % 2 === 0 ? ['v' + String(g.i).padStart(10, '0')] : [],
       handheld: g.i % 4 !== 1, cloud: g.i % 3 !== 1, demo: g.i % 5 === 0, online: g.i % 2 === 1, dlc: g.i % 6 === 0 ? 3 : 0,
+      party: g.i % 5 === 2,
       adult: adultPages && g.i % 7 === 3, // 每七款有一款是香港列為 18 歲以上、要先確認年齡的頁面
     });
   const hkUnitHtml = (g) => `<div class="ncmn-grid__col"><div class="ncmn-softUnit ncmn-softUnit--list"><a href="https://ec.nintendo.com/HK/zh/titles/${BASE + g.ids.hk}" class="ncmn-u-linkbox"><div class="ncmn-softUnit__thumb"><div class="ncmn-thumb" style="background-image:url(https://images.ctfassets.net/o5v89n4kg6h4/${BASE + g.ids.hk}ff/f266/${g.hash}.jpg?w=400&amp;fm=webp)"></div></div><div class="ncmn-softUnit__main"><div class="ncmn-softUnit__name">${esc(g.zh)}</div></div><div class="ncmn-softUnit__status"><div class="ncmn-softUnit__sub"><div class="ncmn-softUnit__hardware">${g.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch'}</div><div class="ncmn-softUnit__release">2026.12.24</div></div>${g.zhOk ? '<div class="ncmn-softUnit__icon"><div class="ncmn-softUnit__language"><img src="/hk/assets/img/support_cn_tc.svg" alt="對應中文"/></div></div>' : ''}</div></a></div></div>`;

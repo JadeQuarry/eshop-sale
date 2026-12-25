@@ -239,6 +239,8 @@ export function jpInfo(html, rows = jpSpecRows(html)) {
 
 // 把同一款遊戲在各來源的詳細資料併成一筆：
 //   文字以港台（中文）為主，沒有就用歐洲的英文；畫面用港台的，沒有就用日本的；事實資料依港台→歐洲→日本的順序補齊；語言則各版本分開列。
+export const PARTY = '派對';
+export const isParty = (info) => !!(info && info.g && info.g.includes(PARTY));
 export function mergeInfo({ hk = null, eu = null, jp = null } = {}) {
   if (!hk && !eu && !jp) return null;
   const a = hk || {};
@@ -258,7 +260,8 @@ export function mergeInfo({ hk = null, eu = null, jp = null } = {}) {
     L: Object.keys(L).length ? L : null,
     pub: a.pub || b.pub || c.pub,
     dev: b.dev,
-    g: a.g && a.g.length ? a.g : b.g,
+    // 類型以港台頁面為主；歐洲官方有列「派對」的也補上（app 的「派對」標籤就是看這一欄）
+    g: a.g && a.g.length ? (b.g && b.g.includes(PARTY) && !a.g.includes(PARTY) ? [...a.g, PARTY] : a.g) : b.g,
     rd: a.rd || b.rd,
     ar: b.ar,
     sz: a.sz || b.sz,

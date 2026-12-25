@@ -12,7 +12,7 @@ import {
   resolveUsSlug, nameFromSlug, parseUsProduct, getRates,
 } from './lib/sources.mjs';
 import { buildGroups, makeAliasIndex, zhLevel, shardOf, hasHan, norm, splitEdition } from './lib/match.mjs';
-import { mergeInfo } from './lib/info.mjs';
+import { mergeInfo, isParty } from './lib/info.mjs';
 
 // 香港官方商品頁讀法的版本：有改動（例如開始記分級）就加一，舊版讀回來不完整的會重讀一次
 const HK_PARSER = 2;
@@ -635,6 +635,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const noImg = {}; // 地區 → 特價清單裡沒有縮圖的筆數
   const usNeedNext = new Set();
   const search = [];
+  let partyGames = 0;
+  const partySale = {};
   const curOf = Object.fromEntries(COUNTRIES.map((c) => [c.cc, c.cur]));
   let linkedGroups = 0;
   for (const g of groups) {
@@ -665,7 +667,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     const img = lightestImg(FAMILIES.map((f) => R[f] && R[f].img));
     const plat = FAMILIES.some((f) => R[f] && R[f].plat === 2) ? 2 : 1;
     const zAny = Math.min(...FAMILIES.filter((f) => R[f]).map((f) => zhLevel(g, f) || 9));
-    cmp[shardOf(g.key, N)][g.key] = { n: [zhName, enName, jaName], i: packImg(img), p: plat, z: zAny === 9 ? 0 : zAny, c: table };
+    const entry = (cmp[shardOf(g.key, N)][g.key] = { n: [zhName, enName, jaName], i: packImg(img), p: plat, z: zAny === 9 ? 0 : zAny, c: table });
+    let party = 0; // 官方類型有「派對」的遊戲
     // 詳細資料：港台官方頁面（中文）為主，歐洲官方清單補充
     {
       const stored = (d) => {
@@ -680,8 +683,13 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         infoOut[shardOf(g.key, NI)][g.key] = inf;
         infoCount++;
       }
+      if (isParty(inf)) {
+        party = 1;
+        entry.y = 1;
+        partyGames++;
+      }
     }
-    search.push([g.key, zhName || enName || jaName, zhName ? enName || jaName : enName ? jaName : '', plat]);
+    search.push([g.key, zhName || enName || jaName, zhName ? enName || jaName : enName ? jaName : '', plat, ...(party ? [1] : [])]);
     // 同組裡其他家族的代碼也留一筆「轉址」，這樣日後配對有變動，舊的收藏還是找得到
     for (const [fam, letter] of [['us', 'u'], ['hk', 'h'], ['jp', 'j']]) {
       if (!R[fam]) continue;
@@ -703,7 +711,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         const twd = row[2] * rates[curOf[cc]];
         const lw = histReady && row[2] <= row[4] ? 1 : 0;
         const b = best && best.cc !== cc && best.twd < twd * 0.99 ? [best.cc, Math.round(best.twd)] : ['', 0];
-        saleLists[cc].push([rec.off, title, sub, packImg(img), row[1], row[2], row[3], starts[cc], plat, zhLevel(g, fam), lw, g.key, b[0], b[1], more]);
+        saleLists[cc].push([rec.off, title, sub, packImg(img), row[1], row[2], row[3], starts[cc], plat, zhLevel(g, fam), lw, g.key, b[0], b[1], more, party]);
+        if (party) partySale[cc] = (partySale[cc] || 0) + 1;
         if (!img) {
           noImg[cc] = (noImg[cc] || 0) + 1;
           if (fam === 'us') usNeedNext.add(rec.off);
@@ -711,6 +720,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
       }
     }
   }
+  status.party = { games: partyGames, sale: partySale };
+  log(`派對遊戲：${partyGames} 款；特價中 ${['TW', 'HK', 'US', 'GB'].map((cc) => `${cc} ${partySale[cc] || 0}`).join('、')}`);
   const noImgTotal = Object.values(noImg).reduce((a, b) => a + b, 0);
   status.images = { none: noImgTotal, cc: noImg };
   if (noImgTotal) {
