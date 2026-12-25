@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHttp } from '../lib/http.mjs';
 import { run, packImg, unpackImg } from '../fetch.mjs';
-import { createWorld, GAMES } from './mockworld.mjs';
+import { createWorld, GAMES, hkTitlePage } from './mockworld.mjs';
+import { snippet, langsFromEnglish, langsFromHk, mergeInfo, FEAT, PLAY } from '../lib/info.mjs';
 import { BASE } from '../lib/config.mjs';
 import { norm, latinTitle, splitEdition, imgHash, buildGroups } from '../lib/match.mjs';
 import { parseHkListing, parseJpListing, parseJpProduct, parseHkProduct, parseUsProduct, nameFromSlug, slugFromText, parseEuDoc, decodeEntities, parseHkTitlePage, parseHkSoftwarePage, parseHkLegacy } from '../lib/sources.mjs';
@@ -61,7 +62,20 @@ test('價格介面回應解析（依實測到的格式）', () => {
 
 test('歐洲清單欄位解析（依實測到的格式）', () => {
   const d = { title: 'RIVE: Ultimate Edition', nsuid_txt: ['70010000000691'], product_code_txt: ['HACPAD87A'], playable_on_txt: ['HAC'], language_availability: ['japanese, english, spanish, french, german, italian, dutch, portuguese, russian, korean, chinese'], image_url_sq_s: 'https://www.nintendo.com/eu/media/images/11_square_images/games_18/x/SQ_x.jpg' };
-  assert.deepEqual(parseEuDoc(d), { off: 691, name: 'RIVE: Ultimate Edition', img: d.image_url_sq_s, plat: 1, zh: 1, code: 'HACPAD87A' });
+  assert.deepEqual(parseEuDoc(d), { off: 691, name: 'RIVE: Ultimate Edition', img: d.image_url_sq_s, plat: 1, zh: 1, code: 'HACPAD87A', info: { L: ['ja', 'en', 'es', 'fr', 'de', 'it', 'nl', 'pt', 'ru', 'ko', 'zh'] } });
+  // 「資訊」分頁用的欄位（依實測到的格式）
+  const full = parseEuDoc({
+    title: 'Fire Emblem Warriors: Three Hopes', nsuid_txt: ['70010000050786'], playable_on_txt: ['HAC'], language_availability: ['japanese, english, spanish, french, german, italian, korean, chinese'],
+    publisher: 'Nintendo', developer: 'KOEI TECMO GAMES', pretty_game_categories_txt: ['Action'], players_to: 2, pretty_agerating_s: 'PEGI 12', datasize_readable_txt: ['13.5 GB'],
+    play_mode_tv_mode_b: true, play_mode_tabletop_mode_b: true, play_mode_handheld_mode_b: true, cloud_saves_b: true, demo_availability: true, amiibo_b: true,
+    excerpt: 'Uncover the fates of three great powers in Fire Emblem Warriors: Three Hopes – a different story from the same universe as Fire Emblem: Three Houses. ',
+    application_id_s: '010071f0143ea000', dates_released_dts: ['2022-06-24T00:00:00Z'],
+  }).info;
+  assert.deepEqual(full, {
+    d: 'Uncover the fates of three great powers in Fire Emblem Warriors: Three Hopes – a different story from the same universe as Fire Emblem: Three Houses.', dl: 'en',
+    L: ['ja', 'en', 'es', 'fr', 'de', 'it', 'ko', 'zh'], pub: 'Nintendo', dev: 'KOEI TECMO GAMES', g: ['動作'], rd: '2022-06-24', ar: 'PEGI 12', sz: '13.5 GB', pl: '1～2',
+    pm: PLAY.tv | PLAY.table | PLAY.hand, f: FEAT.cloud | FEAT.demo | FEAT.amiibo, aid: '010071f0143ea000',
+  });
   assert.equal(parseEuDoc({ title: 'A', nsuid_txt: ['70010000100000'], playable_on_txt: ['BEE'], language_availability: ['english'] }).plat, 2);
   assert.equal(parseEuDoc({ title: 'A', nsuid_txt: ['70010000100000'], playable_on_txt: ['BEE'], language_availability: ['english'] }).zh, 0);
   assert.equal(parseEuDoc({ title: 'A' }), null);
@@ -153,6 +167,27 @@ test('完整流程：第一次執行', async () => {
   assert.equal(meta.status.warnings.length, 0);
   assert.equal(meta.games >= GAMES.length - 2, true);
 
+  // 詳細資料（語言、資訊、畫面）：港台官方頁面的中文資料為主，歐洲清單補充
+  {
+    assert.equal(meta.infoShards, 256);
+    const twList = await readJson(path.join(dirs.outDir, 'sale', 'TW.json'));
+    const g = world.games.find((x) => x.tw && x.sale.tw && x.ids.eu !== undefined && x.zhOk);
+    const row = twList.items.find((r) => r[0] === g.ids.hk);
+    const sh = (key) => { let x = 0; for (let i = 0; i < key.length; i++) x = (x * 31 + key.charCodeAt(i)) >>> 0; return x % 256; };
+    const info = (await readJson(path.join(dirs.outDir, 'info', sh(row[11]) + '.json')))[row[11]];
+    assert.ok(info, '特價中的遊戲要有詳細資料');
+    assert.equal(info.src, 'he');
+    assert.deepEqual(info.L, { h: ['ja', 'en', 'es', 'zh-Hans', 'zh-Hant'], e: ['ja', 'en', 'es', 'fr', 'de', 'it', 'ko', 'zh'] });
+    assert.equal(info.s.length, 3);
+    assert.ok(info.d.startsWith(g.zh) && info.d.length <= 121 && !info.d.includes('不應該出現'));
+    assert.deepEqual(info.g, ['動作', '冒險']);
+    assert.equal(info.rd, '2024-03-01');
+    assert.equal(info.ar, 'PEGI 12');
+    assert.equal(info.day, undefined, '內部用的日期不輸出');
+    const detail = await readJson(path.join(dirs.stateDir, 'detail-hk.json'));
+    assert.equal(Object.keys(detail).length, world.games.filter((x) => x.ids.hk !== undefined && !x.gone).length, '讀過的商品頁都要把詳細資料存進狀態');
+    assert.equal(meta.status.sources.hk.noDetail, 0);
+  }
   assert.deepEqual(meta.status.images, { none: 0, cc: {} }, '沒有縮圖的筆數要記在狀態裡');
   assert.deepEqual(await readJson(path.join(dirs.stateDir, 'us-need.json')), []);
   // 縮圖：每個地區的每一筆都要有圖；官方商品頁已經下架的舊遊戲，用舊清單附的圖當備用
@@ -315,7 +350,40 @@ test('容錯：價格介面大量失敗時整次放棄，不輸出不完整資�
 
 test('香港／台灣官方來源的解析（依實測到的結構）', () => {
   const page = '<html><head><title>超級瑪利歐銀河｜下載版軟體｜任天堂</title><meta name="search.name" content="超級瑪利歐銀河"/><meta name="search.platform" content="HAC"/><meta name="search.thumbnail" content="https://img-eshop.cdn.nintendo.net/i/a4b83fe878411b7bf7c156155ce84a709c5c64fd1626a5176ee1bdcbae0924aa.jpg"/></head><body><div>平台</div><div>Nintendo Switch</div><div>對應語言</div><div><span>日文</span>, <span>英文</span>, <span>中文 (繁體字)</span></div><p>若要使用保管儲存資料服務</p></body></html>';
-  assert.deepEqual(parseHkTitlePage(page), { name: '超級瑪利歐銀河', img: 'https://img-eshop.cdn.nintendo.net/i/a4b83fe878411b7bf7c156155ce84a709c5c64fd1626a5176ee1bdcbae0924aa.jpg', plat: 1, zh: 1 });
+  assert.deepEqual(parseHkTitlePage(page), { name: '超級瑪利歐銀河', img: 'https://img-eshop.cdn.nintendo.net/i/a4b83fe878411b7bf7c156155ce84a709c5c64fd1626a5176ee1bdcbae0924aa.jpg', plat: 1, zh: 1, info: {} });
+
+  // 完整的商品頁：語言、資訊、畫面都要讀得出來
+  const hero = 'https://img-eshop.cdn.nintendo.net/i/' + 'a'.repeat(64) + '.jpg';
+  const rich = parseHkTitlePage(hkTitlePage({ name: 'FIRE EMBLEM 無雙 風花雪月', plat: 1, hero, zh: true, shots: ['b'.repeat(64), 'c'.repeat(64)], videos: ['WOFUCQ2aHhY'], handheld: false, cloud: false, demo: true, online: true, dlc: 4, iap: true, tagline: "It's a 'test' game", aid: '010071f0143ea000' }));
+  assert.equal(rich.name, 'FIRE EMBLEM 無雙 風花雪月');
+  assert.equal(rich.zh, 1);
+  assert.equal(rich.info.t, "It's a 'test' game", '一句話簡介含單引號也要完整');
+  assert.ok(rich.info.d.length <= 121 && rich.info.d.startsWith('FIRE EMBLEM 無雙 風花雪月的官方介紹第一句。'), '介紹只留開頭一小段');
+  assert.ok(!rich.info.d.includes('不應該出現'), '介紹的後半段不能存下來');
+  assert.deepEqual({ ...rich.info, d: undefined }, {
+    t: "It's a 'test' game", d: undefined, dl: 'zh', s: ['b'.repeat(64), 'c'.repeat(64)], v: ['WOFUCQ2aHhY'], L: ['ja', 'en', 'es', 'zh-Hans', 'zh-Hant'], pub: 'Nintendo', g: ['動作', '冒險'], rd: '2024-03-01',
+    sz: '9.8 GB', sz2: '9.9 GB', pl: '1～4', plw: '2', plo: '2～8', pm: PLAY.tv | PLAY.table, f: FEAT.demo | FEAT.amiibo | FEAT.lend | FEAT.iap | FEAT.touch, dlc: 4, aid: '010071f0143ea000',
+  });
+  const plain = parseHkTitlePage(hkTitlePage({ name: 'Aqua Kitty UDX', plat: 2, hero, zh: false })).info;
+  assert.deepEqual(plain.L, ['ja', 'en', 'es']);
+  assert.equal(plain.pm, PLAY.tv | PLAY.table | PLAY.hand);
+  assert.equal(plain.f, FEAT.cloud | FEAT.amiibo | FEAT.lend | FEAT.touch);
+  assert.equal(plain.sz, '66.1 GB');
+  assert.equal(plain.s, undefined, '沒有截圖時不留空陣列；主圖與追加內容的小圖不算截圖');
+  assert.equal(parseHkTitlePage(hkTitlePage({ name: 'Aqua Kitty UDX', plat: 1, hero, zh: false })).zh, 0);
+
+  // 小工具
+  assert.equal(snippet('短短一句。', 120), '短短一句。');
+  assert.equal(snippet('第一句。' + '很長'.repeat(100), 20), '第一句。很長很長很長很長很長很長很長很長…'.slice(0, 21).replace(/…?$/, '…'));
+  assert.equal(snippet('一二三四五六七八九十。' + '甲'.repeat(100), 20), '一二三四五六七八九十。');
+  assert.deepEqual(langsFromEnglish('Japanese, English, Chinese, Klingon'), ['ja', 'en', 'zh', 'klingon']);
+  assert.deepEqual(langsFromHk(['ja', 'zh', 'zh'], ['日文,', '中文 (繁體字),', '中文 (簡體字)']), ['ja', 'zh-Hant', 'zh-Hans']);
+  assert.deepEqual(langsFromHk(null, ['日文', '意大利文', '中文 (繁體字)', '火星文']), ['ja', 'it', 'zh-Hant', '火星文']);
+  assert.deepEqual(mergeInfo({ hk: { t: '標語', d: '中文介紹', dl: 'zh', L: ['ja', 'zh-Hant'], pub: 'A', f: FEAT.demo }, eu: { d: 'English', dl: 'en', L: ['en', 'zh'], pub: 'B', dev: 'C', ar: 'PEGI 12', f: FEAT.cloud } }),
+    { t: '標語', d: '中文介紹', dl: 'zh', L: { h: ['ja', 'zh-Hant'], e: ['en', 'zh'] }, pub: 'A', dev: 'C', ar: 'PEGI 12', f: FEAT.demo | FEAT.cloud, src: 'he' });
+  assert.deepEqual(mergeInfo({ eu: { d: 'English', dl: 'en', L: ['en'] } }), { d: 'English', dl: 'en', L: { e: ['en'] }, src: 'e' });
+  assert.equal(mergeInfo({}), null);
+  assert.equal(mergeInfo({ hk: {} }), null, '什麼都沒讀到時不輸出');
   assert.equal(parseHkTitlePage(page.replace(', <span>中文 (繁體字)</span>', '').replace('"HAC"', '"BEE"')).zh, 0);
   assert.equal(parseHkTitlePage(page.replace('"HAC"', '"BEE"')).plat, 2);
   assert.equal(parseHkTitlePage('<html><head><title>找不到指定的頁面。｜任天堂</title></head><body></body></html>'), null, '找不到頁面時不能把頁面標題當成遊戲名稱');

@@ -12,6 +12,7 @@ import {
   resolveUsSlug, nameFromSlug, parseUsProduct, getRates,
 } from './lib/sources.mjs';
 import { buildGroups, makeAliasIndex, zhLevel, shardOf, hasHan, norm, splitEdition } from './lib/match.mjs';
+import { mergeInfo } from './lib/info.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -145,6 +146,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const usNeed = new Set(await readJson(S('us-need.json'), [])); // 上次列出來卻沒有縮圖的美區遊戲：這次直接讀商品頁補圖
   const hkMiss = await readJson(S('hk-miss.json'), {});
   const hkLegacyImg = await readJson(S('hk-legacy-img.json'), {}); // 香港／台灣舊清單附的宣傳圖：官方商品頁拿不到圖時的備用縮圖
+  const hkDetail = await readJson(S('detail-hk.json'), {}); // 香港／台灣官方商品頁讀到的詳細資料（語言、資訊、畫面），格式見 lib/info.mjs
   const prices = {};
   for (const c of COUNTRIES) prices[c.cc] = loadPrices(await readJson(S(`prices-${c.cc}.json`), {}));
   const setName = (fam, it) => {
@@ -434,6 +436,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
       const it = res.ok ? parseHkTitlePage(res.text) : null;
       if (it) {
         setName('hk', { off: o, ...it });
+        hkDetail[o] = { ...(it.info || {}), day: dayNum };
         hk.looked++;
         return;
       }
@@ -443,7 +446,13 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
       else if (res.blocked || (hk.looked === 0 && hk.fails >= 25)) hk.blocked = true;
     });
   }
-  await hkLookups([...hkSale.filter((o) => !names.hk[o] && hkTodo(o)), ...hkSale.filter((o) => names.hk[o] && !names.hk[o][1] && hkTodo(o))]);
+  // 先查還沒認出名稱的，再查有名稱但沒有圖的，最後補還沒有詳細資料的（同一頁一次讀齊）
+  const hkOrder = (list) => [
+    ...list.filter((o) => !names.hk[o]),
+    ...list.filter((o) => names.hk[o] && !names.hk[o][1]),
+    ...list.filter((o) => names.hk[o] && names.hk[o][1] && !hkDetail[o]),
+  ];
+  await hkLookups(hkOrder(hkSale.filter(hkTodo)));
 
   // 5b. 日本：缺得多時翻「セール中」清單，其餘逐一查商品頁
   {
@@ -539,11 +548,13 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   // 5d. 香港／台灣沒在特價的遊戲：用剩下的時間補名稱與圖片（比價時才看得到名稱）
   {
     const rest = famIds('hk').filter((o) => !saleOffs.hk.has(o) && priced('hk', o) && hkTodo(o));
-    await hkLookups([...rest.filter((o) => !names.hk[o]), ...rest.filter((o) => names.hk[o] && !names.hk[o][1])]);
+    await hkLookups(hkOrder(rest));
     if (hk.blocked) warn(`香港／台灣的官方商品頁讀不到（HTTP ${hk.status}），這兩區這次只會顯示先前已認得的遊戲`);
     const missing = hkSale.filter((o) => !names.hk[o]).length;
     if (missing) status.notes.push(`香港／台灣還有 ${missing} 款特價中的遊戲沒認出名稱，暫時不會列出，之後幾次更新會補上`);
-    status.sources.hk = { ok: !hk.blocked, known: Object.keys(names.hk).length, missing, looked: hk.looked };
+    const noDetail = hkSale.filter((o) => names.hk[o] && !hkDetail[o] && hkTodo(o)).length; // 官方已經沒有商品頁的不算
+    if (noDetail) status.notes.push(`香港／台灣還有 ${noDetail} 款特價中的遊戲沒讀到詳細資料（語言、資訊、畫面），之後幾次更新會補上`);
+    status.sources.hk = { ok: !hk.blocked, known: Object.keys(names.hk).length, missing, looked: hk.looked, detail: Object.keys(hkDetail).length, noDetail };
   }
 
   // ── 6. 跨區配對 ──
@@ -576,6 +587,9 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
 
   // ── 8. 輸出給 app 的資料 ──
   const N = lim('CMP_SHARDS');
+  const NI = lim('INFO_SHARDS');
+  const infoOut = Array.from({ length: NI }, () => ({}));
+  let infoCount = 0;
   const cmp = Array.from({ length: N }, () => ({}));
   const saleLists = Object.fromEntries(COUNTRIES.map((c) => [c.cc, []]));
   const noImg = {}; // 地區 → 特價清單裡沒有縮圖的筆數
@@ -612,6 +626,20 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     const plat = FAMILIES.some((f) => R[f] && R[f].plat === 2) ? 2 : 1;
     const zAny = Math.min(...FAMILIES.filter((f) => R[f]).map((f) => zhLevel(g, f) || 9));
     cmp[shardOf(g.key, N)][g.key] = { n: [zhName, enName, jaName], i: packImg(img), p: plat, z: zAny === 9 ? 0 : zAny, c: table };
+    // 詳細資料：港台官方頁面（中文）為主，歐洲官方清單補充
+    {
+      const d = R.hk && hkDetail[R.hk.off];
+      let hkInfo = null;
+      if (d) {
+        hkInfo = { ...d };
+        delete hkInfo.day;
+      }
+      const inf = mergeInfo({ hk: hkInfo, eu: (R.eu && R.eu.info) || null });
+      if (inf) {
+        infoOut[shardOf(g.key, NI)][g.key] = inf;
+        infoCount++;
+      }
+    }
     search.push([g.key, zhName || enName || jaName, zhName ? enName || jaName : enName ? jaName : '', plat]);
     // 同組裡其他家族的代碼也留一筆「轉址」，這樣日後配對有變動，舊的收藏還是找得到
     for (const [fam, letter] of [['us', 'u'], ['hk', 'h'], ['jp', 'j']]) {
@@ -657,6 +685,10 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     await writeJson(path.join(outDir, 'sale', c.cc + '.json'), { cc: c.cc, items: saleLists[c.cc] });
   }
   for (let i = 0; i < N; i++) await writeJson(path.join(outDir, 'cmp', i + '.json'), cmp[i]);
+  await fs.mkdir(path.join(outDir, 'info'), { recursive: true });
+  for (let i = 0; i < NI; i++) await writeJson(path.join(outDir, 'info', i + '.json'), infoOut[i]);
+  status.info = { games: infoCount, hk: Object.keys(hkDetail).length };
+  log(`詳細資料：${infoCount} 款（其中港台官方頁面 ${Object.keys(hkDetail).length} 款）`);
   await writeJson(path.join(outDir, 'search.json'), search);
   const outMeta = {
     v: 1,
@@ -666,6 +698,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     rates,
     ratesDate: meta.ratesDate,
     shards: N,
+    infoShards: NI,
     countries: COUNTRIES.map((c) => ({ cc: c.cc, name: c.name, cur: c.cur, fam: c.fam, lang: c.lang, n: saleLists[c.cc].length, ok: prices[c.cc].size > 0 })),
     games: search.length,
     linked: linkedGroups,
@@ -683,6 +716,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   await writeJson(S('us-need.json'), [...usNeedNext].sort((a, b) => a - b));
   await writeJson(S('hk-miss.json'), hkMiss);
   await writeJson(S('hk-legacy-img.json'), hkLegacyImg);
+  await writeJson(S('detail-hk.json'), hkDetail);
   for (const c of COUNTRIES) {
     await writeJson(S(`prices-${c.cc}.json`), dumpPrices(prices[c.cc]));
     await writeJson(S(`hist-${c.cc}.json`), hist[c.cc]);

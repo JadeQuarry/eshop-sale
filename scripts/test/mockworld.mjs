@@ -109,6 +109,40 @@ const fakeHash = (n) => {
   return s;
 };
 
+// 仿照實測到的香港／台灣官方商品頁（ec.nintendo.com/HK/zh/titles/編號）：欄位位置與寫法照實際頁面，內容是編的。
+// o：name、plat(1|2)、hero（主圖網址）、zh（有無中文）、shots（截圖檔名）、videos（YouTube 編號）、handheld、cloud、demo、iap、online、dlc、aid、publisher、tagline、desc
+export function hkTitlePage(o) {
+  const platName = o.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch';
+  const langs = ['日文', '英文', '西班牙文', ...(o.zh ? ['中文 (簡體字)', '中文 (繁體字)'] : [])];
+  const codes = ['ja', 'en', 'es', ...(o.zh ? ['zh', 'zh'] : [])];
+  const size = o.plat === 2 ? 'Nintendo Switch 2 66.1GB' : 'Nintendo Switch 2 9.9GB / Nintendo Switch 9.8GB';
+  const shots = o.shots || [];
+  const big = (hsh) => `https://img-eshop.cdn.nintendo.net/i/${hsh}.jpg?w=1000`;
+  const ld = {
+    '@context': 'https://schema.org', '@type': 'VideoGame', gamePlatform: platName, image: o.hero, name: o.name, author: o.publisher || 'Nintendo',
+    description: o.desc || `${o.name}的官方介紹第一句。\n這裡是第二句，說明遊戲的玩法與特色，讓介紹文字夠長。\n\n■第三段：更多說明文字，用來確認程式只會留下開頭的一小段，其餘的要到官方頁面才看得到。\n第四段繼續補充各種模式、角色與收集要素的說明，把篇幅拉長到超過擷取的長度。這一句是多出來的部分，不應該出現在資料檔裡。`,
+    genre: '動作 / 冒險', inLanguage: codes, contentRating: 'HK NONE',
+    offers: { '@type': 'Offer', price: '329', priceCurrency: 'HKD', availabilityStarts: '2024-03-01' }, fileSize: size, datePublished: '2024-03-01',
+  };
+  const svg = (label) => (label ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 34" fill="#3c3c3c" class="w-14 h-[34px]" aria-label="${label}"><path d="M0 4h32"></path></svg>` : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 34" fill="rgba(60, 60, 60, 0.2)" class="w-14 h-[34px]" aria-hidden="true"><path d="M0 4h32"></path></svg>');
+  const row = (k, v) => `<div class="flex px-2 text-sm border-b"><div class="box-border w-1/2 pr-4 text-left opacity-70">${k}</div><div class="w-1/2 flex-1 text-left">${v}</div></div>`;
+  const people = (k, v) => `<div class="flex px-2 text-sm"><div class="box-border w-1/2 pr-4 text-left opacity-70">${k}</div><div class="w-1/2 flex-1 text-left"><div class="flex items-center gap-x-1"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M8 8"></path></svg><span class="text-xs">×</span><span>${v}</span></div></div></div>`;
+  return `<!DOCTYPE html><html lang="zh"><head><meta charSet="utf-8"/>` +
+    `<link rel="preload" as="image" href="${o.hero}"/>${shots.map((x) => `<link rel="preload" as="image" href="${big(x)}"/>`).join('')}<link rel="preload" as="image" href="${o.hero}?w=1000"/>` +
+    (o.videos || []).map((v) => `<link rel="preload" as="image" href="https://i.ytimg.com/vi/${v}/maxresdefault.jpg"/>`).join('') +
+    `<title>${esc(o.name)}｜下載版軟體｜任天堂</title><meta name="description" content="${esc(o.tagline || o.name + '的一句話簡介')}"/><meta name="search.name" content="${esc(o.name)}"/><meta name="search.platform" content="${o.plat === 2 ? 'BEE' : 'HAC'}"/><meta name="search.publisher" content="${esc(o.publisher || 'Nintendo')}"/><meta name="search.thumbnail" content="${o.hero}"/><meta property="og:image" content="${o.hero}"/></head>` +
+    `<body><main><h1>${esc(o.name)}</h1><section><h2 class="mb-2 text-xl font-bold">${esc(o.tagline || o.name + '的一句話簡介')}</h2><div role="region" aria-label="Product description"><p class="whitespace-pre-wrap">${esc(ld.description)}</p></div><p class="text-sub">※說明文為廠商提供。</p></section>` +
+    `<div class="flex flex-col gap-6"><div class="grid gap-4"><div class="flex bg-info p-2"><p>需要空間</p><div class="table"><div class="table-row"><div class="table-cell">Nintendo Switch 2</div><div class="table-cell">9.9<span class="ml-1">GB</span></div></div></div></div>` +
+    `<dl class="w-full"><div class="flex"><div class="box-border pr-4 text-left opacity-70">遊玩模式</div><div class="flex flex-1 items-center">${svg('TV模式')}${svg('桌上模式')}${svg(o.handheld === false ? '' : '手提模式')}</div></div>` +
+    `<div class="flex flex-col gap-y-2">${people('遊玩人數', '1 ～ 4')}${o.online ? people('鄰近主機通訊遊玩人數', '2') + people('網路通訊遊玩人數', '2 ～ 8') : ''}</div>` +
+    row('出借給家庭成員', '對應') + row('保管儲存資料', `<div class="flex flex-col gap-y-2"><span>${o.cloud === false ? '未對應' : '對應'}</span></div>`) + row('平台', platName) + row('廠商', esc(o.publisher || 'Nintendo')) + row('類型', '動作 / 冒險') +
+    row('對應語言', `<ul>${langs.map((x, i) => `<li class="inline">${x}${i < langs.length - 1 ? '<span aria-hidden="true">, </span>' : ''}</li>`).join('')}</ul>`) + `</dl></div>` +
+    `<p>若要使用保管儲存資料服務，必須加入Nintendo Switch Online（付費）。</p><div role="region" aria-label="Attention"><div class="space-y-1"><div class="text-default">關於對應功能</div><p>此遊戲支援以下功能。 - amiibo - 觸控螢幕</p></div><div class="space-y-1"><div class="text-default">關於對應控制器</div><p>分享遊玩時，每1位玩家需要1個Joy-Con。</p></div></div>` +
+    (o.dlc ? `<section><h2>新增內容</h2><p>共${o.dlc}件</p><a>查看一覽</a></section>` : '') + `</div></main>` +
+    `<script type="application/ld+json">${JSON.stringify(ld)}</script>` +
+    `<script>self.__next_f.push([1,"{\\"nsUid\\":1,\\"isInAppPurchase\\":${o.iap ? 'true' : 'false'},\\"demoItems\\":[${o.demo ? '{\\"nsUid\\":70030000016586,\\"formalName\\":\\"體驗版\\"}' : ''}],\\"applications\\":[{\\"id\\":\\"${o.aid || '010071f0143ea000'}\\",\\"__typename\\":\\"Application\\"}],\\"aocImage\\":\\"https://img-eshop.cdn.nintendo.net/i/${'d'.repeat(64)}.jpg\\"}"])</script></body></html>`;
+}
+
 const FAM_OF = Object.fromEntries(COUNTRIES.map((c) => [c.cc, c.fam]));
 const START = { eu: 100, us: 5000, hk: 9000, jp: 12000 };
 const STEP = { eu: 13, us: 11, hk: 7, jp: 9 };
@@ -172,6 +206,9 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
     image_url_sq_s: `https://www.nintendo.com/eu/media/images/11_square_images/games_18/sample/SQ_${slugify(g.en)}_image500w.jpg`,
     url: `/en-gb/Games/Nintendo-Switch-games/${slugify(g.en)}-${1000 + g.i}.html`,
     dates_released_dts: ['2024-01-01T00:00:00Z'],
+    publisher: 'Nintendo', developer: g.i % 2 ? 'Sample Studio' : 'Nintendo', pretty_game_categories_txt: ['Action', 'Adventure'], players_to: 4,
+    pretty_agerating_s: 'PEGI 12', datasize_readable_txt: ['13.5 GB'], play_mode_tv_mode_b: true, play_mode_tabletop_mode_b: true, play_mode_handheld_mode_b: true,
+    cloud_saves_b: true, demo_availability: false, amiibo_b: g.i % 2 === 0, excerpt: `Official short description of ${g.en}. `, application_id_s: '0100' + (g.i + 1).toString(16).padStart(8, '0') + 'a000',
   }));
 
   const hkOnSale = games.filter((g) => g.ids.hk !== undefined && (g.sale.hk || g.sale.tw));
@@ -210,7 +247,13 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
   // 香港／台灣共用編號的官方商品頁與香港官網軟體頁（依實際頁面的結構）
   const hkGames = games.filter((g) => g.ids.hk !== undefined);
   const eshopImg = (g) => `https://img-eshop.cdn.nintendo.net/i/${g.hash}.jpg`;
-  const hkTitleHtml = (g) => `<!DOCTYPE html><html lang="zh"><head><title>${esc(g.zh)}｜下載版軟體｜任天堂</title><meta name="description" content="說明"/><meta name="search.name" content="${esc(g.zh)}"/><meta name="search.platform" content="${g.plat === 2 ? 'BEE' : 'HAC'}"/><meta name="search.publisher" content="Nintendo"/><meta name="search.thumbnail" content="${eshopImg(g)}"/><meta property="og:image" content="${eshopImg(g)}"/></head><body><dl><dt>平台</dt><dd>${g.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch'}</dd><dt>類型</dt><dd>動作</dd><dt>對應語言</dt><dd><span>日文</span>, <span>英文</span>${g.zhOk ? ', <span>中文 (簡體字)</span>, <span>中文 (繁體字)</span>' : ''}</dd></dl><p>若要使用保管儲存資料服務，必須加入 Nintendo Switch Online。</p></body></html>`;
+  const appId = (g) => '0100' + (g.i + 1).toString(16).padStart(8, '0') + 'a000';
+  const hkTitleHtml = (g) =>
+    hkTitlePage({
+      name: g.zh, plat: g.plat, hero: eshopImg(g), zh: !!g.zhOk, aid: appId(g),
+      shots: [1, 2, 3].map((k) => fakeHash(5000 + g.i * 3 + k)), videos: g.i % 2 === 0 ? ['v' + String(g.i).padStart(10, '0')] : [],
+      handheld: g.i % 4 !== 1, cloud: g.i % 3 !== 1, demo: g.i % 5 === 0, online: g.i % 2 === 1, dlc: g.i % 6 === 0 ? 3 : 0,
+    });
   const hkUnitHtml = (g) => `<div class="ncmn-grid__col"><div class="ncmn-softUnit ncmn-softUnit--list"><a href="https://ec.nintendo.com/HK/zh/titles/${BASE + g.ids.hk}" class="ncmn-u-linkbox"><div class="ncmn-softUnit__thumb"><div class="ncmn-thumb" style="background-image:url(https://images.ctfassets.net/o5v89n4kg6h4/${BASE + g.ids.hk}ff/f266/${g.hash}.jpg?w=400&amp;fm=webp)"></div></div><div class="ncmn-softUnit__main"><div class="ncmn-softUnit__name">${esc(g.zh)}</div></div><div class="ncmn-softUnit__status"><div class="ncmn-softUnit__sub"><div class="ncmn-softUnit__hardware">${g.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch'}</div><div class="ncmn-softUnit__release">2026.12.24</div></div>${g.zhOk ? '<div class="ncmn-softUnit__icon"><div class="ncmn-softUnit__language"><img src="/hk/assets/img/support_cn_tc.svg" alt="對應中文"/></div></div>' : ''}</div></a></div></div>`;
 
   const calls = {};

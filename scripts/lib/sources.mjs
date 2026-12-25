@@ -1,5 +1,6 @@
 // 各地區「遊戲名稱與圖片」的來源。價格一律來自 price.mjs，這裡只負責認出每個商品編號是哪款遊戲。
 import { URLS, BASE } from './config.mjs';
+import { euInfo, hkInfo } from './info.mjs';
 
 const ID_RE = /^7001\d{10}$/;
 
@@ -42,7 +43,11 @@ const isProduct = (o) => [].concat(o['@type'] || []).some((t) => /Product|VideoG
 
 // ───────────────────────── 歐洲：官方搜尋介面（一次給齊名稱、編號、語言、圖片） ─────────────────────────
 
-const EU_FL = 'title,nsuid_txt,product_code_txt,playable_on_txt,language_availability,image_url_sq_s,image_url_h2x1_s,url,dates_released_dts';
+const EU_FL =
+  'title,nsuid_txt,product_code_txt,playable_on_txt,language_availability,image_url_sq_s,image_url_h2x1_s,url,dates_released_dts,' +
+  // 以下是「資訊」「語言」分頁用的欄位
+  'publisher,developer,pretty_game_categories_txt,players_from,players_to,pretty_agerating_s,datasize_readable_txt,' +
+  'play_mode_tv_mode_b,play_mode_tabletop_mode_b,play_mode_handheld_mode_b,cloud_saves_b,demo_availability,amiibo_b,excerpt,application_id_s';
 
 export function parseEuDoc(d) {
   const ns = (d.nsuid_txt || []).map(String).filter((x) => ID_RE.test(x));
@@ -58,6 +63,7 @@ export function parseEuDoc(d) {
     plat: plats.includes('BEE') && !plats.includes('HAC') ? 2 : 1,
     zh: langs ? (/chinese/.test(langs) ? 1 : 0) : -1, // 1 有中文、0 沒有、-1 沒資料
     code: String((d.product_code_txt || [''])[0] || ''),
+    info: euInfo(d),
   };
 }
 
@@ -210,12 +216,14 @@ export function parseHkTitlePage(html) {
   const code = metaContent(html, 'search.platform').toUpperCase();
   const i = html.indexOf('對應語言');
   const langs = i >= 0 ? stripTags(html.slice(i + 4, i + 3000)).slice(0, 240) : '';
-  return {
-    name,
-    img: String(image || '').split('?')[0],
-    plat: code === 'BEE' || /Nintendo Switch\s*2/i.test(String((ld && ld.gamePlatform) || '')) ? 2 : 1,
-    zh: langs ? (/中文/.test(langs) ? 1 : 0) : -1,
-  };
+  const img = String(image || '').split('?')[0];
+  const plat = code === 'BEE' || /Nintendo Switch\s*2/i.test(String((ld && ld.gamePlatform) || '')) ? 2 : 1;
+  // 一句話簡介放在 <meta name="description">，內容可能含單引號，所以只認雙引號包起來的寫法
+  const tag = html.match(/<meta[^>]*name="description"[^>]*content="([^"]*)"/i);
+  const info = hkInfo(html, { ld, hero: img, plat, tagline: tag ? decodeEntities(tag[1]) : '', publisher: metaContent(html, 'search.publisher') });
+  // 語言清單讀得到時，以清單為準判斷有沒有中文
+  const zh = info.L && info.L.length ? (info.L.some((c) => /^zh/.test(c)) ? 1 : 0) : langs ? (/中文/.test(langs) ? 1 : 0) : -1;
+  return { name, img, plat, zh, info };
 }
 
 // 香港官網的軟體頁：最近與即將發售的遊戲（每格有編號、名稱、圖片、主機、是否對應中文）
