@@ -63,6 +63,14 @@ await check('日本商店：商品頁', () => page(URLS.jpItem(BASE + (jpFirst ?
 
 // 香港／台灣：官方商品頁、官網軟體頁、官網舊版清單。（store.nintendo.com.hk 對 GitHub 的主機有防機器人檢查，不使用。）
 await check('香港／台灣：官方商品頁', () => page(URLS.hkTitle(BASE + 50752), parseHkTitlePage, (o) => ({ ok: !!o, note: JSON.stringify(o) })));
+await check('香港／台灣：商品頁的詳細資料（語言、資訊、畫面）', () =>
+  page(URLS.hkTitle(BASE + 50752), parseHkTitlePage, (o) => {
+    const i = (o && o.info) || {};
+    return {
+      ok: !!(i.L && i.L.length && i.s && i.s.length && i.g && i.rd && i.pl),
+      note: `語言 ${(i.L || []).length} 種、截圖 ${(i.s || []).length} 張、影片 ${(i.v || []).length} 部、類型 ${(i.g || []).join('/') || '?'}、發售日 ${i.rd || '?'}、人數 ${i.pl || '?'}、容量 ${i.sz || '?'}`,
+    };
+  }));
 await check('香港官網：軟體頁', () => page(URLS.hkSoftware, parseHkSoftwarePage, (o) => ({ ok: o.length > 0, note: `${o.length} 款；第一款 ${JSON.stringify(o[0] || null)}` })));
 for (const u of URLS.hkLegacy) {
   await check('香港／台灣官網：舊版清單 ' + u.split('/')[3], () => page(u, parseHkLegacy, (o) => ({ ok: o.length > 0, note: `${o.length} 款；第一款 ${JSON.stringify(o[0] || null)}` })));
