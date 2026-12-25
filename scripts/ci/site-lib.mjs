@@ -26,6 +26,9 @@ export async function open(url, { w = 1280, h = 800, images = false, db = true, 
   await p.setRequestInterception(true);
   p.on('request', async (r) => {
     const u = r.url(); const own = u.startsWith('https://jadequarry.github.io/');
+    // NEXT：用還沒發布的程式配線上的真實資料來測（只換掉網頁本身的檔案）
+    const m = process.env.NEXT !== '0' && u.match(/^https:\/\/jadequarry\.github\.io\/eshop-sale\/(app\.js|style\.css|tags\.js|config\.js|index\.html)?(?:[?#].*)?$/);
+    if (m) { const f = m[1] || 'index.html'; return r.respond({ status: 200, contentType: { js: 'text/javascript', css: 'text/css', html: 'text/html' }[f.split('.').pop()], body: fs.readFileSync('site/' + f) }); }
     if (!own && r.resourceType() === 'image' && !images) return r.abort();
     if (!own && r.resourceType() === 'media') return r.abort();
     if (!db && /googleapis\.com\/(v1|token)|identitytoolkit|securetoken/.test(u)) return r.abort();

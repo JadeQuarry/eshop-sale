@@ -186,6 +186,11 @@ await step('收藏與不喜歡', async () => {
   check('沒有程式錯誤', !p.errs.length, p.errs.join(' | ')); await p.ctx.close();
 });
 
+await step('切回來自動換新資料', async () => {
+  const p = await open(URL0, { db: false }); await settle(p); const vis = (add) => p.evaluate((x) => { window.__old = 1; const t = Date.now; Date.now = () => t() + x; document.dispatchEvent(new Event('visibilitychange')); }, add);
+  await vis(700000); await sleep(1500); check('資料沒變就不重新載入', await p.evaluate(() => window.__old === 1)); await p.ctx.close();
+});
+
 await step('搜尋比價', async () => {
   const p = await open(URL0 + '#search', { db: false }); info(await settle(p, /可以搜尋/));
   const q = async (w) => { await p.evaluate((x) => { const i = document.querySelector('#searchAll'); i.value = x; i.dispatchEvent(new Event('input')); }, w); await sleep(250); return p.evaluate(() => [document.querySelector('.count').textContent, [...document.querySelectorAll('.result .title')].slice(0, 3).map((x) => x.textContent)]); };
