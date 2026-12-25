@@ -90,7 +90,7 @@ export const LIMITS = {
   ITEM_LOOKUPS: 120,           // 日本每次最多逐一查幾個商品頁（補漏網之魚）
   HK_TITLE_LOOKUPS: 2500,      // 香港／台灣每次最多逐一查幾個官方商品頁
   US_RESOLVE: 3000,            // 美區每次最多解析幾個商品網址
-  US_PAGE_LOOKUPS: 150,        // 美區每次最多讀幾個商品頁（補名稱與圖片）
+  US_PAGE_LOOKUPS: 1200,       // 美區每次最多讀幾個商品頁（補正式名稱與圖片；對不到歐版的遊戲只有這裡拿得到圖）
   HISTORY_MIN_DAYS: 14,        // 追蹤滿幾天後才顯示「史低」標籤
   CMP_SHARDS: 64,              // 跨區比價資料切成幾個檔
 };

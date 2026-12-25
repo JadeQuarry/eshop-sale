@@ -469,25 +469,31 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     const nm = names.us;
     // 特價中的優先查，其餘有效商品排後面，每次查到上限為止（幾次之後就會全部認得）
     const todo = (o) => !nm[o] && !(usMiss[o] && dayNum - usMiss[o] < 14);
-    const cand = [...[...saleOffs.us].filter(todo), ...famIds('us').filter((o) => !saleOffs.us.has(o) && priced('us', o) && todo(o))].slice(0, lim('US_RESOLVE'));
     let ok = 0;
     let fails = 0;
     let blocked = false;
     let lastStatus = 0;
-    await pool(cand, 6, async (o) => {
-      if (blocked || !nameTime()) return;
-      const r = await resolveUsSlug(http, BASE + o);
-      if (r.slug) {
-        const n = nameFromSlug(r.slug);
-        nm[o] = [n.name, '', n.plat, -1, r.slug, 0];
-        ok++;
-      } else {
-        fails++;
-        lastStatus = r.status;
-        if (r.status === 404 || r.status === 200 || (r.status >= 300 && r.status < 400)) usMiss[o] = dayNum;
-        if (ok === 0 && fails >= 25) blocked = true;
-      }
-    });
+    let left = lim('US_RESOLVE');
+    const resolveMany = async (list) => {
+      const cand = list.slice(0, left);
+      left -= cand.length;
+      await pool(cand, 6, async (o) => {
+        if (blocked || !nameTime()) return;
+        const r = await resolveUsSlug(http, BASE + o);
+        if (r.slug) {
+          const n = nameFromSlug(r.slug);
+          nm[o] = [n.name, '', n.plat, -1, r.slug, 0];
+          ok++;
+        } else {
+          fails++;
+          lastStatus = r.status;
+          if (r.status === 404 || r.status === 200 || (r.status >= 300 && r.status < 400)) usMiss[o] = dayNum;
+          if (ok === 0 && fails >= 25) blocked = true;
+        }
+      });
+    };
+    // 特價中的先查；沒特價的排到商品頁之後，用剩下的時間與額度慢慢補
+    await resolveMany([...saleOffs.us].filter(todo));
     if (blocked) warn(`美區的商品網址查不到（HTTP ${lastStatus}），美洲各國這次只會顯示先前已認得的遊戲`);
     const aliasIdx = makeAliasIndex(aliases);
     const euKeys = new Set();
@@ -507,6 +513,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         looked++;
       } else nm[o][5] = 2; // 查過但沒結果，下次不重查
     });
+    await resolveMany(famIds('us').filter((o) => !saleOffs.us.has(o) && priced('us', o) && todo(o)));
+    if (blocked && !status.warnings.some((w) => w.startsWith('美區的商品網址'))) warn(`美區的商品網址查不到（HTTP ${lastStatus}），美洲各國這次只會顯示先前已認得的遊戲`);
     status.sources.us = { ok: !blocked, resolved: ok, known: Object.keys(nm).length, missing: [...saleOffs.us].filter((o) => !nm[o]).length, looked };
   }
 
