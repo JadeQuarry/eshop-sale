@@ -710,7 +710,7 @@
         row('遊玩人數', players.join('　')),
         row('遊玩模式', modes.join('、')),
         row('功能', feats.length ? h('ul', { class: 'feats' }, feats.map((f) => h('li', { text: f }))) : ''),
-        row('年齡分級', d.ar ? `${d.ar}（歐洲）` : '')),
+        row('年齡分級', [d.ag ? `${d.ag} 歲以上（香港）` : '', d.ar ? `${d.ar}（歐洲）` : ''].filter(Boolean).join('、'))),
       h('div', { class: 'gfoot' }, h('p', null, `資料來源：${src}（排在前面的優先）。發售日、容量等可能因地區而不同，以各區商店頁面為準。`)),
     ];
   }
@@ -725,7 +725,22 @@
     const d = g.info;
     const shots = (d && d.s) || [];
     const videos = (d && d.v) || [];
-    if (!shots.length && !videos.length) return noInfo(g, '畫面');
+    if (!shots.length && !videos.length) {
+      // 沒有畫面的原因有好幾種，照實說明，不要一律寫「之後會補上」
+      const note = (off, title, text) => h('div', { class: 'gnote' }, h('p', null, h('b', null, title), text),
+        off ? extLink(off.url, 'btn-link', `到${off.c.name}的官方商品頁看 ↗`) : null);
+      if (d && d.ag) {
+        return note(officialUrl(g.entry, ['HK', 'TW']), '這款遊戲的畫面要到官方頁面看',
+          `任天堂香港的官方頁面把它列為 ${d.ag} 歲以上，要先確認年齡才看得到內容，所以這裡不顯示畫面。`);
+      }
+      const src = (d && d.src) || '';
+      if (/[hj]/.test(src)) return note(officialUrl(g.entry, src.includes('h') ? ['HK'] : ['JP']), '官方商品頁沒有提供畫面', '這款遊戲的官方商品頁上沒有放遊戲畫面或預告片。');
+      const fams = new Set(g.rows.map((x) => x.c.fam));
+      if (d && !fams.has('hk') && !fams.has('jp')) {
+        return note(officialUrl(g.entry), '這款遊戲沒有畫面資料', '遊戲畫面是從港台與日本的官方商品頁讀的；這款遊戲只在其他地區販售，那些地區的官方資料沒有附畫面。');
+      }
+      return noInfo(g, '畫面');
+    }
     const pic = (hash, i) => {
       if (S.meta.sample) { // 範例資料的圖片網址是假的：放一塊色塊示意
         const box = h('div', { class: 'shot sample', text: `範例畫面 ${i + 1}` });
@@ -920,6 +935,7 @@
           h('li', null, '「特價」：選地區看現在打折的遊戲，可依折扣、價格、截止時間排序。'),
           h('li', null, '點任何一款遊戲：打開遊戲頁面，上方有五個分頁——「價格」是各地區由便宜排到貴；「語言」是各區版本對應的語言；「評論」是巴哈姆特、Metacritic、YouTube 的評價連結；「資訊」是發售日、廠商、類型、容量、人數等；「畫面」是官方截圖與預告片。'),
           h('li', null, '語言、資訊、畫面取自任天堂官方商品頁：港台有賣的遊戲是中文資料，其餘先用歐洲官方的英文資料。遊戲介紹只放開頭一小段，完整內容請點連結到官方頁面看。這些資料是一款一款讀的，特價中的會先補齊。'),
+          h('li', null, '任天堂香港官方頁面列為 18 歲以上、要先確認年齡才能看的遊戲，這裡不放畫面，只說明原因並附上官方頁面的連結。'),
           h('li', null, '「搜尋比價」：沒在特價的遊戲也查得到各地區的定價。'),
           h('li', null, '星號：收藏想買的遊戲，之後在「收藏」看它們有沒有特價。收藏只存在這台裝置的瀏覽器裡。'),
           h('li', null, '圓圈加斜線：不喜歡這款遊戲。按了之後，它在所有地區的特價、搜尋與收藏裡都不再出現；到「收藏」頁最下面可以恢復。同樣只存在這台裝置。'),

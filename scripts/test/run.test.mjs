@@ -9,7 +9,7 @@ import { run, packImg, unpackImg } from '../fetch.mjs';
 import { createWorld, GAMES, hkTitlePage, jpItemPage } from './mockworld.mjs';
 import { snippet, langsFromEnglish, langsFromHk, mergeInfo, FEAT, PLAY } from '../lib/info.mjs';
 import { BASE } from '../lib/config.mjs';
-import { norm, latinTitle, splitEdition, imgHash, buildGroups } from '../lib/match.mjs';
+import { norm, latinTitle, splitEdition, imgHash, buildGroups, shardOf } from '../lib/match.mjs';
 import { parseHkListing, parseJpListing, parseJpProduct, parseHkProduct, parseUsProduct, nameFromSlug, slugFromText, parseEuDoc, decodeEntities, parseHkTitlePage, parseHkSoftwarePage, parseHkLegacy } from '../lib/sources.mjs';
 import { parsePrices, isSale } from '../lib/price.mjs';
 
@@ -354,6 +354,54 @@ test('上次列出來卻沒有縮圖的美區遊戲：這次會直接讀官方�
   assert.equal(names[other.ids.us][5], 0, '對得到歐版、也沒缺圖的不用多讀一次商品頁');
 });
 
+test('舊讀法留下的不完整詳細資料：下一次會重讀官方頁面，並記下要先確認年齡的遊戲', async () => {
+  const now = new Date('2026-12-24T12:00:00Z');
+  const world = createWorld({ now });
+  const dirs = await tmpDirs();
+  await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
+  const file = path.join(dirs.stateDir, 'detail-hk.json');
+  const first = await readJson(file);
+  const sale = world.games.filter((g) => g.ids.hk !== undefined && g.sale.hk && !g.gone);
+  const adult = sale.find((g) => g.i % 7 === 3);
+  const normal = sale.find((g) => g.i % 7 !== 3);
+  assert.ok(adult && normal, '測試資料裡要有一般的與要先確認年齡的遊戲');
+  assert.equal(first[adult.ids.hk].ag, 18);
+  assert.equal(first[adult.ids.hk].s, undefined, '要先確認年齡的遊戲不存畫面');
+  assert.ok(first[normal.ids.hk].pm > 0 && first[normal.ids.hk].s.length > 0);
+  // 輸出給 app 的資料也一樣：有分級記號、沒有畫面
+  {
+    const list = await readJson(path.join(dirs.outDir, 'sale', 'HK.json'));
+    const row = list.items.find((r) => r[0] === adult.ids.hk);
+    const meta = await readJson(path.join(dirs.outDir, 'meta.json'));
+    const info = (await readJson(path.join(dirs.outDir, 'info', shardOf(row[11], meta.infoShards) + '.json')))[row[11]];
+    assert.equal(info.ag, 18);
+    assert.equal(info.s, undefined, '要先確認年齡的遊戲，輸出裡不能有任何一區的畫面');
+    assert.equal(info.v, undefined);
+    assert.equal(info.pv, undefined, '內部用的讀法版本不輸出');
+  }
+  // 模擬舊讀法留下的資料：沒有遊玩模式、沒有分級、沒有版本記號
+  const old = { ...first };
+  for (const g of [adult, normal]) {
+    const o = { ...old[g.ids.hk] };
+    delete o.pv;
+    delete o.pm;
+    delete o.ag;
+    old[g.ids.hk] = o;
+  }
+  await fs.writeFile(file, JSON.stringify(old));
+  const next = new Date(now.getTime() + 86400000);
+  const meta2 = await run({ http: fastHttp(world), ...dirs, aliases, now: next, log: () => {}, env: ENV }).then(() => readJson(path.join(dirs.outDir, 'meta.json')));
+  const second = await readJson(file);
+  assert.equal(second[adult.ids.hk].ag, 18, '重讀後要記下分級');
+  assert.ok(second[normal.ids.hk].pm > 0, '重讀後一般遊戲的遊玩模式要補回來');
+  assert.ok(second[adult.ids.hk].pv && second[normal.ids.hk].pv, '重讀後要有版本記號，之後不會一直重讀');
+  assert.equal(meta2.status.sources.hk.reread, 0, '都重讀完了');
+  // 第三次：不應該再讀這兩頁
+  const before = world.calls['ec.nintendo.com'] || 0;
+  await run({ http: fastHttp(world), ...dirs, aliases, now: new Date(next.getTime() + 86400000), log: () => {}, env: ENV });
+  assert.equal((world.calls['ec.nintendo.com'] || 0) - before, 0, '已經用新讀法讀過的不用再讀');
+});
+
 test('容錯：商店網站擋連線時照樣完成，並留下說明', async () => {
   const now = new Date('2026-12-24T12:00:00Z');
   const world = createWorld({ now, block: ['store-jp.nintendo.com', 'ec.nintendo.com', 'www.nintendo.com'] });
@@ -399,6 +447,20 @@ test('香港／台灣官方來源的解析（依實測到的結構）', () => {
   assert.equal(plain.sz, '66.1 GB');
   assert.equal(plain.s, undefined, '沒有截圖時不留空陣列；主圖與追加內容的小圖不算截圖');
   assert.equal(parseHkTitlePage(hkTitlePage({ name: 'Aqua Kitty UDX', plat: 1, hero, zh: false })).zh, 0);
+
+  // 香港列為 18 歲以上的遊戲：官方頁面要先確認年齡。要記下分級、語言照樣讀得出繁體與簡體，但畫面一張都不能存
+  const gated = parseHkTitlePage(hkTitlePage({ name: 'RAIDOU Remastered: 超力兵團奇譚', plat: 1, hero, zh: true, adult: true, shots: ['b'.repeat(64), 'c'.repeat(64)], videos: ['WOFUCQ2aHhY'], aid: '01001e001ad98000' }));
+  assert.equal(gated.name, 'RAIDOU Remastered: 超力兵團奇譚');
+  assert.equal(gated.zh, 1);
+  assert.equal(gated.info.ag, 18, '要記下 18 歲以上');
+  assert.equal(gated.info.s, undefined, '要先確認年齡的遊戲不存畫面');
+  assert.equal(gated.info.v, undefined, '要先確認年齡的遊戲不存預告片');
+  assert.deepEqual(gated.info.L, ['ja', 'en', 'es', 'zh-Hans', 'zh-Hant'], '沒有資訊表時從頁面資料讀語言');
+  assert.equal(gated.info.pub, 'Nintendo');
+  assert.equal(gated.info.aid, '01001e001ad98000');
+  assert.equal(rich.info.ag, undefined, '一般的遊戲不會有分級記號');
+  assert.equal(mergeInfo({ hk: gated.info, eu: null }).ag, 18, '合併後分級記號要留著');
+  assert.equal(mergeInfo({ hk: gated.info, jp: { s: ['j:dw1/products/D1/screenShot/a.jpg'], L: ['ja'] } }).s, undefined, '就算日本商店有畫面，列為 18 歲以上的遊戲也不放');
 
   // 小工具
   assert.equal(snippet('短短一句。', 120), '短短一句。');

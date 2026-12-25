@@ -14,6 +14,9 @@ import {
 import { buildGroups, makeAliasIndex, zhLevel, shardOf, hasHan, norm, splitEdition } from './lib/match.mjs';
 import { mergeInfo } from './lib/info.mjs';
 
+// 香港官方商品頁讀法的版本：有改動（例如開始記分級）就加一，舊版讀回來不完整的會重讀一次
+const HK_PARSER = 2;
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 async function readJson(file, fallback) {
@@ -442,7 +445,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
       const it = res.ok ? parseHkTitlePage(res.text) : null;
       if (it) {
         setName('hk', { off: o, ...it });
-        hkDetail[o] = { ...(it.info || {}), day: dayNum };
+        hkDetail[o] = { ...(it.info || {}), day: dayNum, pv: HK_PARSER };
         hk.looked++;
         return;
       }
@@ -453,10 +456,13 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     });
   }
   // 先查還沒認出名稱的，再查有名稱但沒有圖的，最後補還沒有詳細資料的（同一頁一次讀齊）
+  // 舊版讀法沒記分級：當時沒讀到遊玩模式的（多半是要先確認年齡的頁面）重讀一次，把原因記清楚
+  const hkStale = (o) => !!hkDetail[o] && !hkDetail[o].pm && hkDetail[o].pv !== HK_PARSER;
   const hkOrder = (list) => [
     ...list.filter((o) => !names.hk[o]),
     ...list.filter((o) => names.hk[o] && !names.hk[o][1]),
     ...list.filter((o) => names.hk[o] && names.hk[o][1] && !hkDetail[o]),
+    ...list.filter((o) => names.hk[o] && names.hk[o][1] && hkStale(o)),
   ];
   await hkLookups(hkOrder(hkSale.filter(hkTodo)));
 
@@ -587,7 +593,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     if (missing) status.notes.push(`香港／台灣還有 ${missing} 款特價中的遊戲沒認出名稱，暫時不會列出，之後幾次更新會補上`);
     const noDetail = hkSale.filter((o) => names.hk[o] && !hkDetail[o] && hkTodo(o)).length; // 官方已經沒有商品頁的不算
     if (noDetail) status.notes.push(`香港／台灣還有 ${noDetail} 款特價中的遊戲沒讀到詳細資料（語言、資訊、畫面），之後幾次更新會補上`);
-    status.sources.hk = { ok: !hk.blocked, known: Object.keys(names.hk).length, missing, looked: hk.looked, detail: Object.keys(hkDetail).length, noDetail };
+    const reread = hkSale.filter((o) => names.hk[o] && hkStale(o) && hkTodo(o)).length; // 用舊讀法讀的、還要重讀一次的
+    status.sources.hk = { ok: !hk.blocked, known: Object.keys(names.hk).length, missing, looked: hk.looked, detail: Object.keys(hkDetail).length, noDetail, reread };
   }
 
   // ── 6. 跨區配對 ──
@@ -664,7 +671,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
       const stored = (d) => {
         if (!d) return null;
         const o = { ...d };
-        delete o.day; // 內部用的查詢日期不輸出
+        delete o.day; // 內部用的查詢日期與讀法版本不輸出
+        delete o.pv;
         return Object.keys(o).length ? o : null;
       };
       const inf = mergeInfo({ hk: stored(R.hk && hkDetail[R.hk.off]), eu: (R.eu && R.eu.info) || null, jp: stored(R.jp && jpDetail[R.jp.off]) });

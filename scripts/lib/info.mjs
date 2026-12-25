@@ -144,7 +144,14 @@ export function hkInfo(html, { ld = null, hero = '', plat = 1, tagline = '', pub
   };
   const N = '(\\d+(?:\\s*[～~\\-–—]\\s*\\d+)?)';
   const langBlock = (region.match(/>對應語言<\/div>([\s\S]*?)<\/ul>/) || [])[1] || '';
-  const langNames = [...langBlock.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => stripText(m[1]));
+  const tableLangs = [...langBlock.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => stripText(m[1]));
+  // 沒有資訊表的頁面（見下面的分級說明）改讀頁面資料裡的語言清單，才分得出繁體、簡體
+  const dataLangs = [...((page.match(/\\?"languages\\?":\[([^\[\]]*)\]/) || [])[1] || '').matchAll(/\\?"name\\?":\\?"([^"\\]+)\\?"/g)].map((m) => m[1]);
+  const langNames = tableLangs.length ? tableLangs : dataLangs;
+  // 香港的分級：列為第 II 類（18 歲以上）的遊戲，官方頁面要先確認年齡，伺服器給的頁面沒有資訊表也沒有畫面。
+  // 這裡照實記下來，app 就不顯示這些遊戲的畫面，只說明原因並連到官方頁面。
+  const rating = String((ld && ld.contentRating) || '');
+  const adult = /Class\s*(?:Ⅱ|II)(?![ⅠI])/i.test(rating) || (!at.length && !!ld && /\\?"age\\?":18\b/.test(page));
   const modes = (region.match(/>遊玩模式<([\s\S]*?)(?:>遊玩人數<|>出借給家庭成員<|>平台<|$)/) || [])[1] || '';
   const feat = (text.match(/關於對應功能\s*(.*?)(?=\s*關於|\s*新增內容|\s*使用前請|$)/) || [])[1] || '';
 
@@ -162,8 +169,9 @@ export function hkInfo(html, { ld = null, hero = '', plat = 1, tagline = '', pub
     t: String(tagline || '').replace(/\s+/g, ' ').trim().slice(0, 80),
     d: snippet(ld && ld.description, 120),
     dl: ld && ld.description ? 'zh' : '',
-    s: shots,
-    v: videos,
+    s: adult ? [] : shots,
+    v: adult ? [] : videos,
+    ag: adult ? 18 : 0,
     L: langsFromHk(ld && ld.inLanguage, langNames),
     pub: String(publisher || (ld && ld.author) || '').trim(),
     g: uniq(String((ld && ld.genre) || '').split(/\s*[/／]\s*/).map((x) => x.trim())),
@@ -243,8 +251,10 @@ export function mergeInfo({ hk = null, eu = null, jp = null } = {}) {
   const text = a.d || a.t ? { t: a.t, d: a.d, dl: a.dl } : { d: b.d, dl: b.dl };
   const out = clean({
     ...text,
-    s: a.s && a.s.length ? a.s : c.s,
-    v: a.v,
+    // 官方列為 18 歲以上、要先確認年齡的遊戲：不論哪一區的畫面都不放，app 會說明原因並連到官方頁面
+    s: a.ag ? null : a.s && a.s.length ? a.s : c.s,
+    v: a.ag ? null : a.v,
+    ag: a.ag,
     L: Object.keys(L).length ? L : null,
     pub: a.pub || b.pub || c.pub,
     dev: b.dev,
