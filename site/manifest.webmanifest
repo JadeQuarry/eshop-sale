@@ -1,6 +1,6 @@
 {
-  "name": "eJustin",
-  "short_name": "eJustin",
+  "name": "SSShop by Justin",
+  "short_name": "SSShop",
   "description": "任天堂 eShop 各地區特價查詢與跨區比價（非官方）",
   "lang": "zh-Hant",
   "start_url": "./",

@@ -11,7 +11,7 @@ const outDir = path.resolve(process.argv[2] || 'preview/data');
 const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eshop-sample-'));
 const aliases = JSON.parse(await fs.readFile(new URL('./aliases.json', import.meta.url), 'utf8'));
 const http = (w) => createHttp({ fetchImpl: w.fetchImpl, defaults: { concurrency: 8, gapMs: 0 }, sleep: async () => {} });
-const env = { SCAN_MAX_OFFSET: '16000', FRONTIER_AHEAD: '1000', JP_LIST_MIN_MISSING: '5', CMP_SHARDS: process.env.CMP_SHARDS || '' };
+const env = { SCAN_MAX_OFFSET: '16000', FRONTIER_AHEAD: '1000', JP_LIST_MIN_MISSING: '5', CMP_SHARDS: process.env.CMP_SHARDS || '', INFO_SHARDS: process.env.INFO_SHARDS || '' };
 const now = new Date();
 const before = new Date(now.getTime() - 30 * 86400000);
 await run({ http: http(createWorld({ now: before, saleSeed: 11 })), stateDir, outDir, aliases, now: before, log: () => {}, env });

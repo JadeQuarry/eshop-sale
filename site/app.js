@@ -1,4 +1,4 @@
-// eJustin：讀取 data/ 底下的資料檔，顯示各地區特價、跨區比價與收藏。
+// SSShop by Justin：讀取 data/ 底下的資料檔，顯示各地區特價、跨區比價、遊戲詳細資料與收藏。
 // 沒有用任何框架，改這個檔案後重新整理網頁就會生效。
 (() => {
   'use strict';
@@ -54,7 +54,7 @@
     tab: 'sale', cc: store.get('cc', 'TW'), sort: store.get('sort', 'pct'), plat: store.get('plat', 0),
     zh: false, low: false, best: false, q: '', sq: '', hideAdult: store.get('hideAdult', true),
     nopes: store.get('nope', []), nopeCodes: new Set(),
-    favs: new Set(store.get('fav', [])), meta: null, sale: {}, shards: {}, search: null, searchNorm: null, limit: 40,
+    favs: new Set(store.get('fav', [])), meta: null, sale: {}, shards: {}, infoShards: {}, search: null, searchNorm: null, limit: 40,
   };
 
   // ───────── 金額、日期、圖片 ─────────
@@ -373,7 +373,7 @@
     const pct = Math.round((1 - sale / reg) * 100);
     const when = endText(end);
     const isTw = c.cur === 'TWD';
-    const main = h('button', { type: 'button', class: 'card-main', onclick: () => openDetail(key, title, img) },
+    const main = h('button', { type: 'button', class: 'card-main', onclick: () => openGame(key, title, img) },
       thumb(img, title),
       h('span', { class: 'info' },
         h('span', { class: 'title', text: title }),
@@ -395,48 +395,195 @@
     return li;
   }
 
-  // ───────── 跨區比價（詳細） ─────────
+  // ───────── 遊戲頁面（價格／語言／評論／資訊／畫面） ─────────
+  // 點進一款遊戲後蓋在清單上面的一整頁。網址會變成 #g/代碼，所以手機的「返回」會回到清單，也可以把網址存起來直接開。
+  const GTABS = [['price', '價格'], ['lang', '語言'], ['review', '評論'], ['info', '資訊'], ['shots', '畫面']];
+  const BACK = '<path d="M15 5l-7 7 7 7"/>';
+  const PLAYICON = '<path d="M9 7.5v9l7-4.5z"/>';
+  let game = null; // 目前開著的遊戲：{ key, pushed, entry, info, title, img, tab, panel }
   let lastFocus = null;
-  function closeSheet() {
-    $('#sheet').hidden = true;
-    document.body.style.overflow = '';
-    if (lastFocus && lastFocus.focus) lastFocus.focus();
+
+  function getInfo(key) {
+    const n = S.meta.infoShards;
+    if (!n) return Promise.resolve(null); // 資料還是舊格式（沒有詳細資料）
+    const i = shardOf(key, n);
+    if (!S.infoShards[i]) S.infoShards[i] = getJson(`info/${i}.json`).catch((e) => ((S.infoShards[i] = null), Promise.reject(e)));
+    return S.infoShards[i].then((d) => d[key] || null);
   }
-  async function openDetail(key, title, img) {
+  const routeOf = () => {
+    const m = location.hash.match(/^#g\/([^/]+)(?:\/p(\d+))?$/);
+    if (!m) return null;
+    let key = m[1];
+    try {
+      key = decodeURIComponent(m[1]);
+    } catch {
+      /* 網址裡的代碼不合法就照原樣用 */
+    }
+    return { key, photo: m[2] === undefined ? -1 : Number(m[2]) };
+  };
+  const setHash = (hash, push) => {
+    try {
+      history[push ? 'pushState' : 'replaceState'](null, '', hash);
+      return true;
+    } catch {
+      return false; // 有些環境不能改網址，功能照常
+    }
+  };
+  // 網址變了（按返回、手動改網址）之後，讓畫面跟上
+  function syncRoute() {
+    const r = routeOf();
+    if (r) {
+      if (!game || game.key !== r.key) showGame(r.key, '', '', false);
+      if (r.photo >= 0) showViewer(r.photo);
+      else hideViewer();
+      return;
+    }
+    hideViewer();
+    if (game) hideGame();
+    const t = location.hash.slice(1);
+    if (RENDER[t] && t !== S.tab) go(t, false);
+  }
+  function openGame(key, title, img) {
     lastFocus = document.activeElement;
-    const body = $('#sheetBody');
-    const closeBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': '關閉', onclick: closeSheet }, svg(CLOSE));
-    const head = (t, alt, image, k) =>
-      h('div', { class: 'sheet-head' }, thumb(image, t),
-        h('div', null, h('h2', { id: 'sheetTitle', text: t }), alt ? h('p', { class: 'alt', text: alt }) : null),
-        h('div', { class: 'sheet-actions' }, k ? starBtn(k, 'icon-btn') : null, closeBtn));
-    body.replaceChildren(head(title || '', '', img, null), h('p', { class: 'state', text: '正在讀取各地區價格…' }));
-    $('#sheet').hidden = false;
+    showGame(key, title, img, setHash('#g/' + encodeURIComponent(key), true));
+  }
+  function closeGame() {
+    if (!game) return;
+    if (game.pushed) return history.back(); // 回到清單（會觸發 syncRoute 收起這一頁）
+    setHash('#' + S.tab, false);
+    hideGame();
+  }
+  function hideGame() {
+    game = null;
+    $('#game').hidden = true;
+    document.body.style.overflow = '';
+    if (lastFocus && lastFocus.isConnected && lastFocus.focus) lastFocus.focus();
+    lastFocus = null;
+  }
+
+  const officialUrl = (entry, prefer) => {
+    for (const cc of [...(prefer || []), 'HK', 'JP', 'US', 'GB', ...S.meta.countries.map((c) => c.cc)]) {
+      const p = entry.c[cc];
+      const c = country(cc);
+      if (!p || !c) continue;
+      const url = STORE_URL(cc, c.lang, BASE + p[0]);
+      if (url) return { url, c };
+    }
+    return null;
+  };
+  const extLink = (href, cls, ...kids) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: cls }, ...kids);
+
+  async function showGame(key, title, img, pushed) {
+    const me = (game = { key, pushed, entry: null, info: undefined, title: title || '', img: img || '', tab: 'price' });
+    const body = $('#gameBody');
+    const backBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': '返回', onclick: closeGame }, svg(BACK));
+    const top = (t, k, name) =>
+      h('header', { class: 'gtop' }, backBtn, h('p', { class: 'gtop-title', text: t }),
+        h('div', { class: 'gtop-actions' }, k ? starBtn(k, 'icon-btn') : null,
+          k ? h('button', { type: 'button', class: 'icon-btn nope-btn', title: '不喜歡，不再顯示這款遊戲', 'aria-label': `不喜歡「${name}」，不再顯示`, onclick: () => { closeGame(); dislike(k, name); } }, svg(NOPE)) : null));
+    const headBox = (t, alt, image, chips, best) =>
+      h('section', { class: 'ghead' }, thumb(image, t),
+        h('div', { class: 'ghead-text' }, h('h2', { id: 'gameTitle', text: t }), alt ? h('p', { class: 'alt', text: alt }) : null, chips && chips.length ? h('p', { class: 'chips' }, chips) : null),
+        best || null);
+    body.replaceChildren(top(me.title, null, ''), headBox(me.title, '', me.img, null, null), h('p', { class: 'state', text: '正在讀取這款遊戲的資料…' }));
+    $('#game').hidden = false;
+    $('#game').scrollTop = 0;
     document.body.style.overflow = 'hidden';
-    closeBtn.focus();
+    backBtn.focus();
+
     let entry;
     try {
       entry = await getEntry(key);
     } catch {
       entry = undefined;
     }
-    if ($('#sheet').hidden) return;
+    if (game !== me) return; // 讀取途中已經關掉或換了一款
     if (!entry) {
-      body.replaceChildren(head(title || '', '', img, null), h('p', { class: 'state' }, h('b', null, entry === null ? '找不到這款遊戲的資料' : '讀不到比價資料'), entry === null ? '可能已經下架，或資料更新後代碼有變動。' : '請檢查網路後再試一次。'));
+      body.replaceChildren(top(me.title, null, ''), headBox(me.title, '', me.img, null, null),
+        h('p', { class: 'state' }, h('b', null, entry === null ? '找不到這款遊戲的資料' : '讀不到這款遊戲的資料'), entry === null ? '可能已經下架，或資料更新後代碼有變動。' : '請檢查網路後再試一次。'));
       return;
     }
+    me.entry = entry;
     // 三種語言的名稱去掉重複的（例如英文名和日文名一樣，或中文商品名裡已經附了英文名）
     const names = [];
     for (const n of entry.n) if (n && !names.some((x) => normQ(x).includes(normQ(n)))) names.push(n);
-    const main = names[0] || title || '';
+    const main = names[0] || me.title || '';
+    me.title = main;
+    me.names = entry.n;
     const rows = priceRows(entry);
+    me.rows = rows;
+    const cheapest = rows.find((x) => x.eff > 0) || rows[0];
+    const chips = [
+      entry.p === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : h('span', { class: 'tag', text: 'Switch' }),
+      entry.z === 1 ? h('span', { class: 'tag zh', text: '有中文' }) : entry.z === 2 ? h('span', { class: 'tag zh maybe', text: '可能有中文' }) : null,
+      rows.some((x) => x.sale) ? h('span', { class: 'tag pct', text: '特價中' }) : null,
+    ];
+    const best = cheapest
+      ? h('p', { class: 'gbest' }, '最便宜：', h('span', { class: 'cc', text: cheapest.c.cc }), ` ${cheapest.c.name}　`, h('span', { class: 'nt' }, h('small', null, cheapest.c.cur === 'TWD' ? 'NT$' : '約 NT$'), nt(cheapest.twd)),
+        cheapest.sale ? h('span', { class: 'pct', text: ` −${Math.round((1 - cheapest.sale / cheapest.reg) * 100)}%` }) : null)
+      : null;
+    const panel = h('div', { class: 'gpanel', role: 'tabpanel', id: 'gpanel', tabindex: '0' });
+    me.panel = panel;
+    const tabs = h('div', { class: 'gtabs', role: 'tablist', 'aria-label': '遊戲資料' },
+      GTABS.map(([id, label]) => h('button', { type: 'button', role: 'tab', id: 'gtab-' + id, 'data-gtab': id, 'aria-controls': 'gpanel', 'aria-selected': String(id === me.tab), tabindex: id === me.tab ? '0' : '-1', onclick: () => pickGameTab(id) }, label)));
+    tabs.addEventListener('keydown', (ev) => {
+      const i = GTABS.findIndex(([id]) => id === me.tab);
+      const next = ev.key === 'ArrowRight' ? i + 1 : ev.key === 'ArrowLeft' ? i - 1 : -1;
+      if (next < 0 || next >= GTABS.length) return;
+      ev.preventDefault();
+      pickGameTab(GTABS[next][0]);
+      tabs.querySelector('[aria-selected="true"]').focus();
+    });
+    body.replaceChildren(top(main, entry.key, main), headBox(main, names.slice(1).join(' ／ '), entry.i || me.img, chips, best), tabs, panel);
+    backBtn.focus();
+    renderGameTab();
+    // 語言、資訊、畫面要另外讀一個小檔；讀到之後，如果正停在那幾個分頁就重畫
+    let info;
+    try {
+      info = (await getInfo(entry.key)) || (entry.key === key ? null : await getInfo(key));
+    } catch {
+      info = false; // 讀取失敗（null 則是「沒有這款的資料」）
+    }
+    if (game !== me) return;
+    me.info = info;
+    if (me.tab !== 'price' && me.tab !== 'review') renderGameTab();
+    const r = routeOf();
+    if (r && r.photo >= 0 && r.key === me.key) showViewer(r.photo); // 直接開「某一張截圖」的網址時，等資料到了再顯示
+  }
+  function pickGameTab(id) {
+    if (!game || !game.panel) return;
+    game.tab = id;
+    document.querySelectorAll('.gtabs [role="tab"]').forEach((b) => {
+      const on = b.dataset.gtab === id;
+      b.setAttribute('aria-selected', String(on));
+      b.setAttribute('tabindex', on ? '0' : '-1');
+    });
+    renderGameTab();
+  }
+  function renderGameTab() {
+    const g = game;
+    if (!g || !g.panel) return;
+    g.panel.setAttribute('aria-labelledby', 'gtab-' + g.tab);
+    const needInfo = g.tab === 'lang' || g.tab === 'info' || g.tab === 'shots';
+    if (needInfo && g.info === undefined) return g.panel.replaceChildren(h('p', { class: 'state', text: '正在讀取…' }));
+    const make = { price: pricePanel, lang: langPanel, review: reviewPanel, info: infoPanel, shots: shotsPanel }[g.tab] || pricePanel;
+    g.panel.replaceChildren(...[].concat(make(g)).filter(Boolean));
+  }
+  // 沒有詳細資料時的說明（讀取失敗、這款還沒補到、整批資料還沒產生）
+  function noInfo(g, what) {
+    const off = officialUrl(g.entry);
+    return h('div', { class: 'gnote' },
+      h('p', null, h('b', null, g.info === false ? '讀不到這款遊戲的詳細資料' : `這款遊戲還沒有${what}資料`),
+        g.info === false ? '請檢查網路後再試一次。' : '詳細資料是從任天堂官方商品頁一款一款讀的，特價中的遊戲會先補，其餘之後幾次更新會陸續補上。'),
+      off ? extLink(off.url, 'btn-link', `到${off.c.name}的官方商品頁看 ↗`) : null);
+  }
+
+  // ── 價格：各地區由便宜排到貴 ──
+  function pricePanel(g) {
+    const entry = g.entry;
+    const rows = g.rows;
     const ready = histReady();
     const cheapest = rows.find((x) => x.eff > 0);
-    const notes = h('p', { class: 'sheet-note' },
-      entry.p === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : null,
-      entry.z === 1 ? h('span', { class: 'tag zh', text: '有中文' }) : entry.z === 2 ? h('span', { class: 'tag zh maybe', text: '可能有中文' }) : null,
-      entry.z === 2 ? '依其他地區版本或中文商品名推定，購買前請再確認。' : null,
-      `共 ${rows.length} 個地區有販售`);
     const list = h('ol', { class: 'rows' }, rows.map((x, i) => {
       const pct = x.sale ? Math.round((1 - x.sale / x.reg) * 100) : 0;
       const url = STORE_URL(x.c.cc, x.c.lang, x.id);
@@ -450,13 +597,216 @@
           x.sale ? [h('span', null, money(x.sale, x.c.cur), ' ', h('s', null, money(x.reg, x.c.cur))), h('span', { class: 'pct', text: `−${pct}%` }), x.end ? h('span', null, `至 ${md(x.end * 1000)}`) : null] : h('span', null, x.reg > 0 ? money(x.reg, x.c.cur) : '免費', x.reg > 0 ? '（原價）' : ''),
           isLow ? h('span', { class: 'lowmark', text: '史低' }) : ready && x.low < x.eff ? h('span', null, `最低紀錄 ${money(x.low, x.c.cur)}（${md(x.lowDay * 86400000)}）`) : null));
     }));
-    const foot = h('div', { class: 'sheet-foot' },
-      h('p', null, `台幣金額依 ${S.meta.ratesDate || ''} 匯率換算，未含刷卡海外手續費，實際以商店結帳金額為準。`),
+    const foot = h('div', { class: 'gfoot' },
+      h('p', null, `共 ${rows.length} 個地區有販售。台幣金額依 ${S.meta.ratesDate || ''} 匯率換算，未含刷卡海外手續費，實際以商店結帳金額為準。`),
+      entry.z === 2 ? h('p', null, '「可能有中文」是依其他地區版本或中文商品名推定，購買前請再確認。') : null,
       h('p', null, '各地區的帳號與付款限制不同，部分地區（例如日本）不接受海外發行的信用卡，購買前請先確認。'),
       h('p', null, ready ? `史低是指 ${S.meta.since} 開始追蹤以來的最低價。` : `歷史低價從 ${S.meta.since} 開始累積，滿 ${S.meta.histMinDays} 天後才會標示史低。`),
       rows.length < 4 ? h('p', null, '只列出已確認是同一款遊戲的地區。各區商品編號不同，名稱對不上的地區暫時不會出現在這裡。') : null);
-    const nope = h('button', { type: 'button', class: 'btn-nope', onclick: () => { closeSheet(); dislike(entry.key, main); } }, svg(NOPE), '不喜歡這款遊戲，不再顯示');
-    body.replaceChildren(head(main, names.slice(1).join(' ／ '), entry.i || img, entry.key), notes, list, foot, nope);
+    return [list, foot];
+  }
+
+  // ── 語言：各地區版本對應的語言 ──
+  const LANG_NAME = { 'zh-Hant': '繁體中文', 'zh-Hans': '簡體中文', zh: '中文', ja: '日文', en: '英文', ko: '韓文', fr: '法文', de: '德文', es: '西班牙文', it: '義大利文', pt: '葡萄牙文', ru: '俄文', nl: '荷蘭文' };
+  let langNamer;
+  function langName(code) {
+    if (LANG_NAME[code]) return LANG_NAME[code];
+    if (langNamer === undefined) {
+      try {
+        langNamer = new Intl.DisplayNames(['zh-Hant'], { type: 'language' });
+      } catch {
+        langNamer = null;
+      }
+    }
+    if (langNamer && /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(code)) {
+      try {
+        const n = langNamer.of(code);
+        if (n && n !== code) return n;
+      } catch {
+        /* 不認得的代碼就照原樣顯示 */
+      }
+    }
+    return code.charAt(0).toUpperCase() + code.slice(1);
+  }
+  const VERSIONS = [['h', 'hk', '港台版', '台灣、香港'], ['e', 'eu', '歐洲版', '歐洲、澳洲、紐西蘭、南非'], ['u', 'us', '美洲版', '美國、加拿大與中南美洲'], ['j', 'jp', '日本版', '日本']];
+  function langPanel(g) {
+    const L = (g.info && g.info.L) || {};
+    const fams = new Set(g.rows.map((x) => x.c.fam));
+    const vers = VERSIONS.filter(([, fam]) => fams.has(fam));
+    const known = vers.filter(([k]) => L[k] && L[k].length);
+    const zhOf = (list) => (list.includes('zh-Hant') ? 3 : list.includes('zh-Hans') ? 2 : list.includes('zh') ? 1 : 0);
+    const withZh = known.filter(([k]) => zhOf(L[k]) > 0);
+    let verdict;
+    if (withZh.length) {
+      const bestKind = Math.max(...withZh.map(([k]) => zhOf(L[k])));
+      verdict = h('div', { class: 'verdict yes' }, h('b', null, bestKind === 3 ? '有繁體中文' : bestKind === 2 ? '有簡體中文（沒有標示繁體）' : '有中文'),
+        h('span', null, `有中文的版本：${withZh.map(([, , name]) => name).join('、')}`));
+    } else if (known.length) {
+      const missing = vers.filter(([k]) => !(L[k] && L[k].length));
+      verdict = h('div', { class: 'verdict no' }, h('b', null, '沒有標示中文'),
+        h('span', null, `依${known.map(([, , name]) => name).join('、')}的官方資料。${missing.length ? `${missing.map(([, , name]) => name).join('、')}還沒有語言資料。` : ''}`));
+    } else {
+      verdict = h('div', { class: 'verdict' }, h('b', null, g.entry.z === 1 ? '資料標示有中文' : g.entry.z === 2 ? '可能有中文' : '還沒有語言資料'),
+        h('span', null, g.entry.z === 2 ? '依其他地區版本或中文商品名推定，購買前請再確認。' : g.info === false ? '讀不到詳細資料，請檢查網路後再試一次。' : '各版本的完整語言清單之後幾次更新會陸續補上。'));
+    }
+    const blocks = vers.map(([k, , name, where]) => {
+      const list = L[k] || [];
+      return h('section', { class: 'lang-ver' },
+        h('h3', null, name, h('small', null, where)),
+        list.length
+          ? h('ul', { class: 'langs' }, list.map((c) => h('li', { class: /^zh/.test(c) ? 'zh' : null, text: langName(c) })))
+          : h('p', { class: 'muted', text: '還沒有這個版本的語言資料' }));
+    });
+    return [verdict, ...blocks,
+      h('div', { class: 'gfoot' }, h('p', null, '同一款遊戲在不同地區的版本，內建的語言可能不一樣；這裡列的是各區官方商品頁標示的內容，購買前請以商店頁面為準。'))];
+  }
+
+  // ── 評論：任天堂商店沒有玩家評論，改放常用的評價來源 ──
+  function reviewPanel(g) {
+    const [zh, en, ja] = g.names || [];
+    const local = zh || en || ja || g.title;
+    const latin = en || zh || ja || g.title;
+    const q = encodeURIComponent;
+    const link = (href, name, desc, term) =>
+      extLink(href, 'rev', h('b', null, name, h('i', { 'aria-hidden': 'true' }, '↗')), h('span', null, desc), h('small', null, `搜尋：${term}`));
+    return [
+      h('p', { class: 'gintro' }, '任天堂商店沒有玩家評論。下面幾個是常用的評價來源，點了會開新分頁，直接搜尋這款遊戲。'),
+      h('div', { class: 'revs' },
+        link(`https://www.google.com/search?q=${q(local + ' site:gamer.com.tw')}`, '巴哈姆特', '中文玩家的討論、心得與攻略（用 Google 找巴哈姆特站內的文章）', local),
+        link(`https://www.metacritic.com/search/${q(latin)}/?category=13`, 'Metacritic', '媒體評分與玩家評分（英文）', latin),
+        link(`https://www.youtube.com/results?search_query=${q(local + ' Switch 評價')}`, 'YouTube', '實機畫面與評測影片', local + ' Switch 評價')),
+      h('div', { class: 'gfoot' }, h('p', null, '這些是外部網站，內容與本工具無關。')),
+    ];
+  }
+
+  // ── 資訊：官方商品頁的基本資料 ──
+  const MODE_NAME = [[1, 'TV 模式'], [2, '桌上模式'], [4, '手提模式']];
+  const FEAT_NAME = [[1, '雲端存檔（需加入 Nintendo Switch Online）'], [2, '有體驗版'], [4, 'amiibo'], [8, '可出借給家庭成員'], [16, '有遊戲內購買'], [32, '觸控螢幕']];
+  function infoPanel(g) {
+    const d = g.info;
+    if (!d) return noInfo(g, '詳細');
+    const off = officialUrl(g.entry, d.src && d.src[0] === 'h' ? ['HK'] : ['GB', 'DE', 'AU']);
+    const row = (k, v) => (v ? h('div', { class: 'kv' }, h('dt', null, k), h('dd', null, v)) : null);
+    const modes = MODE_NAME.filter(([bit]) => d.pm & bit).map(([, n]) => n);
+    const feats = FEAT_NAME.filter(([bit]) => d.f & bit).map(([, n]) => n);
+    if (d.dlc) feats.push(`追加內容 ${d.dlc} 件`);
+    const players = [d.pl ? `${d.pl} 人` : '', d.plw ? `鄰近主機通訊 ${d.plw} 人` : '', d.plo ? `網路通訊 ${d.plo} 人` : ''].filter(Boolean);
+    const size = d.sz ? (d.sz2 ? `${d.sz}（在 Switch 2 上 ${d.sz2}）` : d.sz) : '';
+    const src = d.src === 'e' ? '任天堂歐洲官方資料（英文）' : d.src === 'he' ? '任天堂香港官方商品頁，部分欄位取自歐洲官方資料' : '任天堂香港官方商品頁';
+    return [
+      d.t || d.d
+        ? h('section', { class: 'gdesc' }, d.t ? h('h3', { text: d.t }) : null, d.d ? h('p', { lang: d.dl === 'en' ? 'en' : null, text: d.d }) : null,
+          off ? extLink(off.url, 'more-link', '看完整介紹（任天堂官方頁面）↗') : null)
+        : null,
+      h('dl', { class: 'kvs' },
+        row('發售日', d.rd ? d.rd.replace(/-/g, '/') : ''),
+        row('廠商', d.pub),
+        row('開發商', d.dev),
+        row('類型', d.g && d.g.length ? d.g.join('、') : ''),
+        row('平台', g.entry.p === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch'),
+        row('需要空間', size),
+        row('遊玩人數', players.join('　')),
+        row('遊玩模式', modes.join('、')),
+        row('功能', feats.length ? h('ul', { class: 'feats' }, feats.map((f) => h('li', { text: f }))) : ''),
+        row('年齡分級', d.ar ? `${d.ar}（歐洲）` : '')),
+      h('div', { class: 'gfoot' }, h('p', null, `資料來源：${src}。發售日、容量等可能因地區而不同，以各區商店頁面為準。`)),
+    ];
+  }
+
+  // ── 畫面：官方截圖與預告片 ──
+  const shotUrl = (hash, w) => `https://img-eshop.cdn.nintendo.net/i/${hash}.jpg?w=${w}`;
+  function shotsPanel(g) {
+    const d = g.info;
+    const shots = (d && d.s) || [];
+    const videos = (d && d.v) || [];
+    if (!shots.length && !videos.length) return noInfo(g, '畫面');
+    const pic = (hash, i) => {
+      if (S.meta.sample) { // 範例資料的圖片網址是假的：放一塊色塊示意
+        const box = h('div', { class: 'shot sample', text: `範例畫面 ${i + 1}` });
+        box.style.background = `hsl(${(parseInt(hash.slice(0, 4), 16) || 0) % 360} 38% 46%)`;
+        return box;
+      }
+      const img = h('img', { alt: `遊戲畫面 ${i + 1}`, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+      const btn = h('button', { type: 'button', class: 'shot', 'aria-label': `放大第 ${i + 1} 張畫面`, onclick: () => openViewer(i) }, img);
+      let tried = false;
+      img.addEventListener('load', () => img.classList.add('ok'));
+      img.addEventListener('error', () => {
+        if (tried) return btn.remove();
+        tried = true;
+        img.src = shotUrl(hash, 1000);
+      });
+      img.src = shotUrl(hash, 640);
+      return btn;
+    };
+    return [
+      videos.length
+        ? h('section', { class: 'gsec' }, h('h3', null, '預告片'),
+          h('div', { class: 'videos' }, videos.map((id, i) =>
+            extLink(`https://www.youtube.com/watch?v=${id}`, 'video', S.meta.sample ? null : h('img', { src: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }), svg(PLAYICON, 'play'), h('span', { class: 'sr', text: `在 YouTube 播放預告片 ${i + 1}` })))))
+        : null,
+      shots.length ? h('section', { class: 'gsec' }, h('h3', null, `遊戲畫面（${shots.length} 張）`), h('div', { class: 'shots' }, shots.map(pic))) : null,
+      h('div', { class: 'gfoot' }, h('p', null, '圖片與影片都是直接連到任天堂與 YouTube 的官方檔案，點圖片可以放大。')),
+    ];
+  }
+
+  // 截圖放大：左右滑動或按兩側切換，按返回或關閉回到遊戲頁
+  let viewerPushed = false;
+  function openViewer(i) {
+    if (!game) return;
+    viewerPushed = setHash(`#g/${encodeURIComponent(game.key)}/p${i}`, true);
+    showViewer(i);
+  }
+  function closeViewer() {
+    if ($('#viewer').hidden) return;
+    if (viewerPushed) {
+      viewerPushed = false;
+      return history.back();
+    }
+    if (game) setHash('#g/' + encodeURIComponent(game.key), false);
+    hideViewer();
+  }
+  function hideViewer() {
+    const v = $('#viewer');
+    if (v.hidden) return;
+    v.hidden = true;
+    v.replaceChildren();
+    viewerPushed = false;
+  }
+  function showViewer(i) {
+    const shots = (game && game.info && game.info.s) || [];
+    const v = $('#viewer');
+    if (!shots.length) return hideViewer(); // 資料還沒讀到（例如直接開這個網址）就先不顯示
+    const n = shots.length;
+    let cur = Math.min(Math.max(0, i), n - 1);
+    const img = h('img', { alt: '', referrerpolicy: 'no-referrer' });
+    const count = h('p', { class: 'vcount', 'aria-live': 'polite' });
+    const show = (k) => {
+      cur = (k + n) % n;
+      img.src = shotUrl(shots[cur], 1000);
+      img.alt = `遊戲畫面 ${cur + 1}`;
+      count.textContent = `${cur + 1} / ${n}`;
+      if (game) setHash(`#g/${encodeURIComponent(game.key)}/p${cur}`, false);
+    };
+    const prev = h('button', { type: 'button', class: 'vnav prev', 'aria-label': '上一張', onclick: () => show(cur - 1) }, svg(BACK));
+    const next = h('button', { type: 'button', class: 'vnav next', 'aria-label': '下一張', onclick: () => show(cur + 1) }, svg(BACK));
+    const close = h('button', { type: 'button', class: 'vclose', 'aria-label': '關閉', onclick: closeViewer }, svg(CLOSE));
+    let x0 = null;
+    const stage = h('div', { class: 'vstage', onclick: (ev) => { if (ev.target === stage) closeViewer(); } }, img);
+    stage.addEventListener('touchstart', (ev) => { x0 = ev.touches.length === 1 ? ev.touches[0].clientX : null; }, { passive: true });
+    stage.addEventListener('touchend', (ev) => {
+      if (x0 === null) return;
+      const dx = ev.changedTouches[0].clientX - x0;
+      x0 = null;
+      if (Math.abs(dx) > 45) show(cur + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+    v.replaceChildren(stage, n > 1 ? prev : '', n > 1 ? next : '', close, count);
+    v.hidden = false;
+    show(cur);
+    close.focus();
+    v.onkeydown = (ev) => {
+      if (ev.key === 'ArrowLeft') show(cur - 1);
+      else if (ev.key === 'ArrowRight') show(cur + 1);
+    };
   }
 
   // ───────── 搜尋比價 ─────────
@@ -484,7 +834,7 @@
       if (!hits.length) return out.replaceChildren(h('p', { class: 'state' }, h('b', null, '找不到符合的遊戲'), '換個寫法試試，例如改用英文原名。'));
       out.replaceChildren(...hits.map(([key, title, alt, plat]) =>
         h('div', { class: 'card' },
-          h('button', { type: 'button', class: 'result', onclick: () => openDetail(key, title, '') },
+          h('button', { type: 'button', class: 'result', onclick: () => openGame(key, title, '') },
             h('span', { class: 'title', text: title }),
             h('span', { class: 'meta' }, alt ? h('span', { text: alt }) : null, plat === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : null)),
           starBtn(key, 'star'))));
@@ -540,7 +890,7 @@
         }
         const name = e.n.find(Boolean) || '';
         return h('div', { class: 'card' },
-          h('button', { type: 'button', class: 'result', onclick: () => openDetail(e.key, name, e.i) },
+          h('button', { type: 'button', class: 'result', onclick: () => openGame(e.key, name, e.i) },
             h('span', { class: 'title', text: name }),
             h('span', { class: 'meta' },
               best ? h('span', null, '最便宜：', h('span', { class: 'cc' }, best.c.cc), ` ${best.c.name} ${best.c.cur === 'TWD' ? '' : '約 '}NT$`, h('b', null, nt(best.twd))) : null,
@@ -560,7 +910,8 @@
       h('section', null, h('h2', null, '怎麼用'),
         h('ul', null,
           h('li', null, '「特價」：選地區看現在打折的遊戲，可依折扣、價格、截止時間排序。'),
-          h('li', null, '點任何一款遊戲：列出它在各地區的價格，由便宜排到貴。'),
+          h('li', null, '點任何一款遊戲：打開遊戲頁面，上方有五個分頁——「價格」是各地區由便宜排到貴；「語言」是各區版本對應的語言；「評論」是巴哈姆特、Metacritic、YouTube 的評價連結；「資訊」是發售日、廠商、類型、容量、人數等；「畫面」是官方截圖與預告片。'),
+          h('li', null, '語言、資訊、畫面取自任天堂官方商品頁：港台有賣的遊戲是中文資料，其餘先用歐洲官方的英文資料。遊戲介紹只放開頭一小段，完整內容請點連結到官方頁面看。這些資料是一款一款讀的，特價中的會先補齊。'),
           h('li', null, '「搜尋比價」：沒在特價的遊戲也查得到各地區的定價。'),
           h('li', null, '星號：收藏想買的遊戲，之後在「收藏」看它們有沒有特價。收藏只存在這台裝置的瀏覽器裡。'),
           h('li', null, '圓圈加斜線：不喜歡這款遊戲。按了之後，它在所有地區的特價、搜尋與收藏裡都不再出現；到「收藏」頁最下面可以恢復。同樣只存在這台裝置。'),
@@ -611,7 +962,7 @@
     $('#updated').textContent = `${md(t)} ${new Date(t).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })} 更新（${ago}）`;
     const banner = $('#banner');
     if (S.meta.sample) {
-      banner.textContent = '預覽版：畫面上是範例資料，遊戲價格與折扣不是真的，圖片也不會顯示。';
+      banner.textContent = '預覽版：畫面上是範例資料，遊戲價格、折扣與遊戲介紹都不是真的，圖片也不會顯示。';
       banner.hidden = false;
     } else if (hrs > 60) {
       banner.textContent = '資料已經超過兩天沒有更新，價格可能不是最新的。';
@@ -621,9 +972,13 @@
 
   async function start(saved) {
     document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => go(b.dataset.tab, true)));
-    $('#sheet').addEventListener('click', (ev) => { if (ev.target.closest('[data-close]')) closeSheet(); });
-    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
-    window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (RENDER[t] && t !== S.tab) go(t, false); });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      if (!$('#viewer').hidden) closeViewer();
+      else if (game) closeGame();
+    });
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
     try {
       S.meta = await getJson('meta.json');
     } catch (e) {
@@ -637,6 +992,7 @@
     if (typeof saved.q === 'string') S.q = saved.q;
     if (typeof saved.sq === 'string') S.sq = saved.sq;
     go(RENDER[saved.tab] ? saved.tab : location.hash.slice(1) || 'sale', false);
+    if (routeOf()) syncRoute(); // 直接開某一款遊戲的網址
     refreshFavDot();
     // 在 Claude 裡預覽時，頁面被更新後保留目前看到哪裡
     if (hot && hot.snapshot) hot.snapshot(() => ({ tab: S.tab, cc: S.cc, q: S.q, sq: S.sq }));
