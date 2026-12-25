@@ -321,6 +321,7 @@
       if (!S.favs.delete(k)) return;
       lost.push(k);
       store.set('fav', [...S.favs]);
+      favChanged(k);
       refreshFavDot();
     };
     S.nopes.push(item);
@@ -365,6 +366,7 @@
       removeNope(item);
       for (const k of lost) S.favs.add(k);
       if (lost.length) store.set('fav', [...S.favs]);
+      lost.forEach(favChanged);
       refreshFavDot();
       redraw();
     });
@@ -373,10 +375,20 @@
     h('button', { type: 'button', class: cls, title: '不喜歡，不再顯示這款遊戲', 'aria-label': `不喜歡「${title}」，不再顯示`, onclick: (ev) => { ev.stopPropagation(); dislike(key, title, cc, off); } }, svg(NOPE));
 
   // ───────── 收藏 ─────────
+  const onSaleNow = (e) => Object.values(e.c).some((p) => p[2] > 0 && live(p[3])); // 有任何一個地區在特價
+  // 收藏特價通知（push.js）。收藏有變動，登記的清單也跟著更新；加收藏時就已經在特價的要記下來，免得又通知一次
+  let PUSH = null;
+  async function favChanged(key) {
+    if (!PUSH || PUSH.state() !== 'on') return;
+    const e = S.favs.has(key) ? await getEntry(key).catch(() => null) : null;
+    if (e && onSaleNow(e)) PUSH.know(key);
+    PUSH.sync();
+  }
   function toggleFav(key, btn) {
     if (S.favs.has(key)) S.favs.delete(key);
     else S.favs.add(key);
     store.set('fav', [...S.favs]);
+    favChanged(key);
     if (btn) {
       btn.setAttribute('aria-pressed', String(S.favs.has(key)));
       btn.setAttribute('aria-label', S.favs.has(key) ? '取消收藏' : '加入收藏');
@@ -405,7 +417,7 @@
       const keys = [...S.favs];
       const entries = await Promise.all(keys.map((k) => getEntry(k).catch(() => null)));
       tidyFavs(keys, entries);
-      dot.hidden = !entries.some((e) => e && !bannedEntry(e) && Object.values(e.c).some((p) => p[2] > 0 && live(p[3])));
+      dot.hidden = !entries.some((e) => e && !bannedEntry(e) && onSaleNow(e));
     } catch {
       dot.hidden = true;
     }
@@ -1177,7 +1189,7 @@
   async function renderFav() {
     const view = $('#view');
     const keys = [...S.favs].filter((k) => !S.nopeCodes.has(k));
-    const empty = () => view.replaceChildren(h('p', { class: 'state' }, h('b', null, '還沒有收藏的遊戲'), '在清單或比價畫面按星號就會收進這裡，之後打開就能看到它們在各地區有沒有特價。'), nopeSection() || '');
+    const empty = () => view.replaceChildren(PUSH && PUSH.state() === 'on' ? PUSH.box() : '', h('p', { class: 'state' }, h('b', null, '還沒有收藏的遊戲'), '在清單或比價畫面按星號就會收進這裡，之後打開就能看到它們在各地區有沒有特價。'), nopeSection() || '');
     if (!keys.length) return empty();
     view.replaceChildren(h('p', { class: 'state', text: '正在整理收藏的遊戲…' }));
     const entries = await Promise.all(keys.map((k) => getEntry(k).catch(() => undefined)));
@@ -1194,6 +1206,7 @@
     const total = items.filter((x) => x.onSale).length;
     view.replaceChildren(
       h('p', { class: 'count', text: `收藏 ${items.length} 款，其中 ${total} 款現在有地區在特價` }),
+      PUSH ? PUSH.box() : '',
       h('div', { class: 'rowlist' }, items.map(({ k, e, best, onSale }) => {
         if (!e) {
           return h('div', { class: 'card' },
@@ -1489,10 +1502,17 @@
           h('li', null, '語言、資訊、畫面取自任天堂官方商品頁：港台有賣的遊戲是中文資料，其餘先用歐洲官方的英文資料。遊戲介紹只放開頭一小段，完整內容請點連結到官方頁面看。這些資料是一款一款讀的，特價中的會先補齊。'),
           h('li', null, '任天堂香港或日本官方頁面列為 18 歲以上、要先確認年齡才能看的遊戲，這裡不放畫面，只說明原因並附上官方頁面的連結。'),
           h('li', null, '「搜尋比價」：沒在特價的遊戲也查得到各地區的定價。'),
-          h('li', null, '星號：收藏想買的遊戲，之後在「收藏」看它們有沒有特價。收藏只存在這台裝置的瀏覽器裡。'),
+          h('li', null, '星號：收藏想買的遊戲，之後在「收藏」看它們有沒有特價。收藏只存在這台裝置的瀏覽器裡' + (PUSH ? '，開啟通知的話例外' : '') + '。'),
           h('li', null, '圓圈加斜線：不喜歡這款遊戲。按了之後，它在所有地區的特價、搜尋與收藏裡都不再出現；到「收藏」頁最下面可以恢復。同樣只存在這台裝置。'),
           !siteOn('adult') ? null : h('li', null, '「隱藏成人向」：預設開啟。是看遊戲名稱裡的字眼與站長的標記判斷，不是依分級，所以可能有漏網或誤判；在「特價」頁的篩選列可以關掉。'),
           h('li', null, '想像 app 一樣開啟：iPhone 用 Safari 開這個網頁，按「分享」再選「加入主畫面」。'))),
+      !PUSH ? null : h('section', null, h('h2', null, '特價通知'),
+        h('ul', null,
+          h('li', null, '在「收藏」頁最上面按「開啟通知」。收藏的遊戲開始特價時，會跳出遊戲名稱、折扣、最便宜的地區、價格和截止時間，點了就打開那款遊戲。'),
+          h('li', null, '不管哪個地區都會通知。已經有地區在特價的遊戲，要有別的地區變成最便宜的才會再通知一次。'),
+          h('li', null, 'iPhone、iPad 要先把這個網頁加入主畫面，再從那個圖示打開來按。每台裝置要各自開啟，SSShop PC 也要另外開啟。'),
+          h('li', null, '每天早上、下午、傍晚各檢查一次。同時超過三款就合成一則。晚上 10 點到早上 8 點半不發，等早上再一起通知。'),
+          h('li', null, '開啟後，這台裝置的收藏清單和通知位址會加密存到資料庫，只有發通知的程式解得開。按「關閉」就會刪掉。'))),
       h('section', null, h('h2', null, '標籤的意思'),
         h('ul', null,
           !siteOn('zh') ? null : h('li', null, h('span', { class: 'tag zh', text: '中文' }), ' 資料明確標示有中文。'),
@@ -1586,6 +1606,8 @@
     showUpdated();
     showAdminTab();
     showNotice();
+    const T = playerTags();
+    if (T && T.putPush && SSSHOP_CONFIG.push) PUSH = SSPush.create({ site: 'sw', name: 'SSShop', keys: SSSHOP_CONFIG.push, store, db: T, h, favs: () => [...S.favs].filter((k) => !S.nopeCodes.has(k)) });
     // 全站設定：第一次來的人先等一下設定（最多 2 秒）再顯示；來過的人先照上次的顯示，讀到新設定有變再重畫
     const site = loadSite();
     if (store.get('site', null) === null) {
@@ -1605,6 +1627,7 @@
     if (routeOf()) syncRoute(); // 直接開某一款遊戲的網址
     refreshFavDot();
     ready = true;
+    if (PUSH) PUSH.start();
     // 網頁一直開著沒關（例如加到主畫面的）：切回來時，超過三分鐘就重讀一次設定
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
