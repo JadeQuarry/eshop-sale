@@ -303,7 +303,7 @@ s { text-decoration-thickness: 1px; }
 .set-group[open] { padding-bottom: 12px; }
 .set-group .set-say:empty, .gadmin .set-say:empty { display: none; }
 .fld { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-.fld input, .fld select { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 16px; min-height: 42px; }
+.fld input, .fld select { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background-color: var(--surface); color: var(--ink); font-size: 16px; min-height: 42px; }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .prose ul.words { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .words li:not(.muted) { display: inline-flex; align-items: center; padding-left: 12px; border: 1px solid var(--line); border-radius: 999px; }
@@ -377,6 +377,12 @@ s { text-decoration-thickness: 1px; }
 .vnav.next { right: calc(8px + env(safe-area-inset-right)); }
 .vnav.next svg { transform: scaleX(-1); }
 .vcount { position: absolute; left: 0; right: 0; bottom: calc(16px + env(safe-area-inset-bottom)); text-align: center; font: 600 14px/1 var(--font-num); letter-spacing: .04em; opacity: .85; }
+
+/* 用滑鼠的電腦不能用手指滑：地區列與預告片列露出細捲軸，後面的才選得到 */
+@media (hover: hover) and (pointer: fine) {
+  .regions, .videos { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 55%, transparent) transparent; padding-bottom: 8px; }
+  .regions::-webkit-scrollbar, .videos::-webkit-scrollbar { display: block; height: 10px; }
+}
 
 @media (min-width: 700px) {
   .list, .rowlist { padding-left: 16px; padding-right: 16px; }
