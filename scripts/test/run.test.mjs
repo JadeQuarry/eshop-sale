@@ -103,6 +103,11 @@ test('商品頁解析（日本、香港、美國）', () => {
   assert.deepEqual(hk, { name: '雙人成行 (It Takes Two)', img: 'https://store.nintendo.com.hk/media/catalog/product/a.jpg', plat: 1, zh: -1 });
   const us = parseUsProduct(`<meta property="og:title" content="Minecraft for Nintendo Switch - Nintendo Official Site"><script type="application/ld+json">{"@context":"https://schema.org/","@graph":[{"@type":["VideoGame","Product"],"name":"Minecraft","image":"https://assets.nintendo.com/image/upload/q_auto/f_auto/store/software/switch/70010000000964/a28a"}]}</script>`);
   assert.deepEqual(us, { name: 'Minecraft', img: 'https://assets.nintendo.com/image/upload/q_auto/f_auto/store/software/switch/70010000000964/a28a', plat: 1 });
+  // 頁面沒有結構化資料時，退而用分享用的標題與圖片
+  const us2 = parseUsProduct(`<meta property="og:title" content="Hades II for Nintendo Switch 2 - Nintendo Official Site"><meta property="og:image" content="https://assets.nintendo.com/image/upload/c_fill,w_1200/q_auto:best/f_auto/dpr_2.0/store/software/switch2/70010000096914/b1c2?x=1">`);
+  assert.deepEqual(us2, { name: 'Hades II', img: 'https://assets.nintendo.com/image/upload/c_fill,w_1200/q_auto:best/f_auto/dpr_2.0/store/software/switch2/70010000096914/b1c2', plat: 2 });
+  assert.equal(packImg(us2.img), 'u:store/software/switch2/70010000096914/b1c2');
+  assert.equal(parseUsProduct('<html><head><title>Page not found - Nintendo Official Site</title></head></html>'), null);
 });
 
 test('跨區配對：別名、英文名、括號內英文名、Switch 2 Edition', () => {

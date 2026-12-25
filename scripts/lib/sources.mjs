@@ -315,10 +315,13 @@ export async function resolveUsSlug(http, id) {
 
 export function parseUsProduct(html) {
   const o = jsonLdObjects(html).find(isProduct);
-  if (!o || !o.name) return null;
-  const image = o.image ? [].concat(o.image)[0] : '';
   const ogt = metaContent(html, 'og:title');
-  return { name: String(o.name).trim(), img: String(image || '').split('?')[0], plat: /for Nintendo Switch\s*2/i.test(ogt) ? 2 : /for Nintendo Switch/i.test(ogt) ? 1 : 0 };
+  // 頁面上的結構化資料最準；沒有的話退而用分享用的標題與圖片（標題要去掉後面的「for Nintendo Switch - Nintendo Official Site」）
+  const m = ogt.match(/^(.+?)\s+for\s+Nintendo Switch(?:\s*2)?\b/i);
+  const name = String((o && o.name) || (m && m[1]) || '').trim();
+  if (!name) return null;
+  const image = (o && o.image ? [].concat(o.image)[0] : '') || metaContent(html, 'og:image');
+  return { name, img: String(image || '').split('?')[0], plat: /for Nintendo Switch\s*2/i.test(ogt) ? 2 : /for Nintendo Switch/i.test(ogt) ? 1 : 0 };
 }
 
 // ───────────────────────── 匯率（換算成新台幣） ─────────────────────────
