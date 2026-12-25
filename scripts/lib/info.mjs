@@ -187,14 +187,20 @@ export function hkInfo(html, { ld = null, hero = '', plat = 1, tagline = '', pub
 }
 
 // 日本 My Nintendo Store 的商品頁 → 詳細資料（規格表與截圖；截圖存成「j:路徑」，和縮圖用同一個圖片主機）
-export function jpInfo(html) {
-  const page = String(html || '');
+// 規格表的每一列：欄位名稱（去掉空白）→ 內容的原始碼
+export function jpSpecRows(html) {
   const rows = {};
-  for (const m of page.matchAll(/<tr[^>]*>\s*<th[^>]*scope="row"[^>]*>([\s\S]*?)<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>\s*<\/tr>/g)) {
+  for (const m of String(html || '').matchAll(/<tr[^>]*>\s*<th[^>]*scope="row"[^>]*>([\s\S]*?)<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>\s*<\/tr>/g)) {
     const k = stripText(m[1]).replace(/\s+/g, '');
     if (k && !(k in rows)) rows[k] = m[2];
   }
-  const val = (k) => stripText(rows[k] || '');
+  return rows;
+}
+export const jpSpecText = (rows, k) => stripText((rows && rows[k]) || '');
+
+export function jpInfo(html, rows = jpSpecRows(html)) {
+  const page = String(html || '');
+  const val = (k) => jpSpecText(rows, k);
   const people = (k) => {
     const m = val(k).match(/(\d+)(?:\s*[〜～~\-–—]\s*(\d+))?\s*人/);
     return m ? (m[2] ? `${m[1]}～${m[2]}` : m[1]) : '';

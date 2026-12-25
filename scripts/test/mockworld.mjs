@@ -143,6 +143,27 @@ export function hkTitlePage(o) {
     `<script>self.__next_f.push([1,"{\\"nsUid\\":1,\\"isInAppPurchase\\":${o.iap ? 'true' : 'false'},\\"demoItems\\":[${o.demo ? '{\\"nsUid\\":70030000016586,\\"formalName\\":\\"體驗版\\"}' : ''}],\\"applications\\":[{\\"id\\":\\"${o.aid || '010071f0143ea000'}\\",\\"__typename\\":\\"Application\\"}],\\"aocImage\\":\\"https://img-eshop.cdn.nintendo.net/i/${'d'.repeat(64)}.jpg\\"}"])</script></body></html>`;
 }
 
+// 仿照實測到的日本 My Nintendo Store 商品頁（store-jp.nintendo.com/item/software/D編號）：沒有結構化資料，名稱在 og:title，規格在表格裡。
+// o：name、id（商品編號）、plat、zh、hero、shots（[[資料夾, 檔名], …]）、handheld、cloud、online、publisher
+export function jpItemPage(o) {
+  const row = (k, v) => `<tr class="w-full border-store-lightgray text-md text-store-black border-b-2"><th class="w-[110px] py-[10px] text-left text-sm font-bold" scope="row">${k}</th><td class="py-[10px] pl-[28px] md:pl-24">${v}</td></tr>`;
+  const mode = (label) => `<li class="flex items-center"><svg xmlns="http://www.w3.org/2000/svg" width="44" height="20" viewBox="0 0 44 20" fill="none" aria-label="${label}"><path d="M0 0h4"></path></svg></li>`;
+  const langs = ['日本語', '英語', 'フランス語', ...(o.zh ? ['中国語 (簡体字)', '中国語 (繁体字)'] : [])].join(', ');
+  const shot = ([dw, hsh], i) => `<li data-testid="ProductDetail_ScreenShotBlock_ScreenShot_${i}"><button type="button"><img src="https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/-/Sites-all-master-catalog/ja_JP/${dw}/products/D${o.id}/screenShot/${hsh}.jpg?sw=1368&amp;strip=false" alt=""/></button></li>`;
+  return `<!DOCTYPE html><html lang="ja"><head><meta data-react-helmet="true" property="og:title" content="${esc(o.name)}"/><meta data-react-helmet="true" property="og:image" content="${o.hero}"/><title>${esc(o.name)} | My Nintendo Store</title></head><body>` +
+    `<div class="mt-16"><div>${esc(o.name)}の紹介文。<br>二行目の説明。</div></div><div class="mt-16"><p class="text-store-gray1 text-md">※メーカーによる説明です。</p></div>` +
+    `<div class="mt-36" data-testid="ProductDetail_ScreenShotListBlock"><ul class="flex flex-col">${(o.shots || []).map(shot).join('')}</ul></div>` +
+    `<table class="w-full"><tbody>` +
+    row('プレイモード', `<ul class="flex gap-8">${mode('TVモード対応')}${mode('テーブルモード対応')}${mode(o.handheld === false ? '携帯モード非対応' : '携帯モード対応')}</ul>`) +
+    row('プレイ人数', '1〜4人') + (o.online ? row('ローカル通信', '2〜8人') + row('インターネット通信', '2〜24人') : '') +
+    row('ファミリーへの貸し出し', '<svg aria-labelledby="x-aria" role="img"><title id="x-aria">Loading...</title></svg>') +
+    row('セーブデータ<br class="md:hidden"/>お預かり', o.cloud === false ? '非対応<p class="text-sm">セーブデータはありません</p>' : '対応') +
+    row('<span>対象本体</span>', o.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch') + row('メーカー', esc(o.publisher || '任天堂')) +
+    row('対応言語', `<p class="flex flex-col gap-[4px]">${langs}</p><p class="text-sm text-store-gray1">Nintendo Switch 2（日本語・国内専用）では日本語でのみ遊べます。</p>`) +
+    `</tbody></table><div class="mb-16"><p class="mb-8 font-bold">対応機能について</p><p class="whitespace-pre-line">本ソフトは以下の機能に対応しています。 - amiibo - サラウンド（リニアPCM）</p></div>` +
+    `<script id="mobify-data" type="application/json">{"__CONFIG__":{"app":{}},"imgs":["https:\\u002F\\u002Fstore-jp.nintendo.com\\u002Fon\\u002Fdemandware.static\\u002F-\\u002Fx.jpg"]}</script></body></html>`;
+}
+
 const FAM_OF = Object.fromEntries(COUNTRIES.map((c) => [c.cc, c.fam]));
 const START = { eu: 100, us: 5000, hk: 9000, jp: 12000 };
 const STEP = { eu: 13, us: 11, hk: 7, jp: 9 };
@@ -296,8 +317,10 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
       const m = u.pathname.match(/^\/item\/software\/D(7001\d{10})$/);
       const g = m && byFamOff.jp.get(Number(m[1]) - BASE);
       if (g) {
-        const ld = { '@context': 'https://schema.org', '@type': ['Product', 'VideoGame'], name: g.ja, gamePlatform: [g.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch'], image: [jpImg(g, 'heroBanner')] };
-        return html(`<html><head><title>${esc(g.ja)} | Nintendo Store</title><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body><h2>対応言語</h2><p>日本語, 英語${g.zhOk ? ', 中国語 (簡体字), 中国語 (繁体字)' : ''}</p></body></html>`);
+        return html(jpItemPage({
+          name: g.ja, id: BASE + g.ids.jp, plat: g.plat, zh: !!g.zhOk, hero: jpImg(g, 'heroBanner').replace('/dw/image/v2/BFGJ_PRD', ''),
+          shots: [1, 2].map((k) => ['dw' + fakeHash(7000 + g.i * 2 + k).slice(0, 8), fakeHash(8000 + g.i * 2 + k)]), handheld: g.i % 4 !== 2, cloud: g.i % 3 !== 2, online: g.i % 2 === 0,
+        }));
       }
       return html('not found', 404);
     }

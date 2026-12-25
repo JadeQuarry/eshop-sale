@@ -147,6 +147,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const hkMiss = await readJson(S('hk-miss.json'), {});
   const hkLegacyImg = await readJson(S('hk-legacy-img.json'), {}); // 香港／台灣舊清單附的宣傳圖：官方商品頁拿不到圖時的備用縮圖
   const hkDetail = await readJson(S('detail-hk.json'), {}); // 香港／台灣官方商品頁讀到的詳細資料（語言、資訊、畫面），格式見 lib/info.mjs
+  const jpDetail = await readJson(S('detail-jp.json'), {}); // 日本商店商品頁讀到的詳細資料（規格表與截圖）
   const prices = {};
   for (const c of COUNTRIES) prices[c.cc] = loadPrices(await readJson(S(`prices-${c.cc}.json`), {}));
   const setName = (fam, it) => {
@@ -483,6 +484,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         const it = res.ok ? parseJpProduct(res.text) : null;
         if (it) {
           setName('jp', { off: o, ...it });
+          jpDetail[o] = { ...(it.info || {}), day: dayNum };
           looked++;
         }
       });
@@ -543,6 +545,32 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     await resolveMany(famIds('us').filter((o) => !saleOffs.us.has(o) && priced('us', o) && todo(o)));
     if (blocked && !status.warnings.some((w) => w.startsWith('美區的商品網址'))) warn(`美區的商品網址查不到（HTTP ${lastStatus}），美洲各國這次只會顯示先前已認得的遊戲`);
     status.sources.us = { ok: !blocked, resolved: ok, known: Object.keys(nm).length, missing: [...saleOffs.us].filter((o) => !nm[o]).length, looked };
+  }
+
+  // 5c-2. 日本：補特價中遊戲的詳細資料（規格表的語言、人數、遊玩模式，以及截圖）。順便用規格表的語言清單更正「有沒有中文」。
+  {
+    const cand = [...saleOffs.jp].filter((o) => names.jp[o] && !jpDetail[o]).slice(0, jp.blocked ? 0 : lim('JP_DETAIL_LOOKUPS'));
+    let got = 0;
+    let fails = 0;
+    let stop = false;
+    await pool(cand, 2, async (o) => {
+      if (stop || !nameTime()) return;
+      const res = await http.get(URLS.jpItem(BASE + o));
+      const it = res.ok ? parseJpProduct(res.text) : null;
+      if (it) {
+        jpDetail[o] = { ...(it.info || {}), day: dayNum };
+        if (it.zh === 0 || it.zh === 1) names.jp[o][3] = it.zh;
+        got++;
+      } else if (res.status === 404 || res.ok) {
+        jpDetail[o] = { day: dayNum }; // 沒有這個商品頁：記下來，不要每次都重查
+      } else {
+        fails++;
+        if (res.blocked || (got === 0 && fails >= 20)) stop = true;
+      }
+    });
+    const pending = [...saleOffs.jp].filter((o) => names.jp[o] && !jpDetail[o]).length;
+    if (pending) status.notes.push(`日本還有 ${pending} 款特價中的遊戲沒讀到詳細資料（語言、畫面），之後幾次更新會補上`);
+    status.sources.jpDetail = { known: Object.keys(jpDetail).length, looked: got, pending };
   }
 
   // 5d. 香港／台灣沒在特價的遊戲：用剩下的時間補名稱與圖片（比價時才看得到名稱）
@@ -628,13 +656,13 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     cmp[shardOf(g.key, N)][g.key] = { n: [zhName, enName, jaName], i: packImg(img), p: plat, z: zAny === 9 ? 0 : zAny, c: table };
     // 詳細資料：港台官方頁面（中文）為主，歐洲官方清單補充
     {
-      const d = R.hk && hkDetail[R.hk.off];
-      let hkInfo = null;
-      if (d) {
-        hkInfo = { ...d };
-        delete hkInfo.day;
-      }
-      const inf = mergeInfo({ hk: hkInfo, eu: (R.eu && R.eu.info) || null });
+      const stored = (d) => {
+        if (!d) return null;
+        const o = { ...d };
+        delete o.day; // 內部用的查詢日期不輸出
+        return Object.keys(o).length ? o : null;
+      };
+      const inf = mergeInfo({ hk: stored(R.hk && hkDetail[R.hk.off]), eu: (R.eu && R.eu.info) || null, jp: stored(R.jp && jpDetail[R.jp.off]) });
       if (inf) {
         infoOut[shardOf(g.key, NI)][g.key] = inf;
         infoCount++;
@@ -687,8 +715,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   for (let i = 0; i < N; i++) await writeJson(path.join(outDir, 'cmp', i + '.json'), cmp[i]);
   await fs.mkdir(path.join(outDir, 'info'), { recursive: true });
   for (let i = 0; i < NI; i++) await writeJson(path.join(outDir, 'info', i + '.json'), infoOut[i]);
-  status.info = { games: infoCount, hk: Object.keys(hkDetail).length };
-  log(`詳細資料：${infoCount} 款（其中港台官方頁面 ${Object.keys(hkDetail).length} 款）`);
+  status.info = { games: infoCount, hk: Object.keys(hkDetail).length, jp: Object.keys(jpDetail).length };
+  log(`詳細資料：${infoCount} 款（港台官方頁面 ${Object.keys(hkDetail).length} 款、日本商店 ${Object.keys(jpDetail).length} 款）`);
   await writeJson(path.join(outDir, 'search.json'), search);
   const outMeta = {
     v: 1,
@@ -717,6 +745,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   await writeJson(S('hk-miss.json'), hkMiss);
   await writeJson(S('hk-legacy-img.json'), hkLegacyImg);
   await writeJson(S('detail-hk.json'), hkDetail);
+  await writeJson(S('detail-jp.json'), jpDetail);
   for (const c of COUNTRIES) {
     await writeJson(S(`prices-${c.cc}.json`), dumpPrices(prices[c.cc]));
     await writeJson(S(`hist-${c.cc}.json`), hist[c.cc]);

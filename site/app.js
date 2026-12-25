@@ -685,19 +685,21 @@
   function infoPanel(g) {
     const d = g.info;
     if (!d) return noInfo(g, '詳細');
-    const off = officialUrl(g.entry, d.src && d.src[0] === 'h' ? ['HK'] : ['GB', 'DE', 'AU']);
+    const src0 = (d.src || '')[0];
+    const off = officialUrl(g.entry, src0 === 'h' ? ['HK'] : src0 === 'j' ? ['JP'] : ['GB', 'DE', 'AU']);
     const row = (k, v) => (v ? h('div', { class: 'kv' }, h('dt', null, k), h('dd', null, v)) : null);
     const modes = MODE_NAME.filter(([bit]) => d.pm & bit).map(([, n]) => n);
     const feats = FEAT_NAME.filter(([bit]) => d.f & bit).map(([, n]) => n);
     if (d.dlc) feats.push(`追加內容 ${d.dlc} 件`);
     const players = [d.pl ? `${d.pl} 人` : '', d.plw ? `鄰近主機通訊 ${d.plw} 人` : '', d.plo ? `網路通訊 ${d.plo} 人` : ''].filter(Boolean);
     const size = d.sz ? (d.sz2 ? `${d.sz}（在 Switch 2 上 ${d.sz2}）` : d.sz) : '';
-    const src = d.src === 'e' ? '任天堂歐洲官方資料（英文）' : d.src === 'he' ? '任天堂香港官方商品頁，部分欄位取自歐洲官方資料' : '任天堂香港官方商品頁';
+    const SRC = { h: '任天堂香港官方商品頁', e: '任天堂歐洲官方資料', j: '日本 My Nintendo Store 商品頁' };
+    const src = [...(d.src || 'h')].map((k) => SRC[k]).filter(Boolean).join('、');
     return [
       d.t || d.d
         ? h('section', { class: 'gdesc' }, d.t ? h('h3', { text: d.t }) : null, d.d ? h('p', { lang: d.dl === 'en' ? 'en' : null, text: d.d }) : null,
           off ? extLink(off.url, 'more-link', '看完整介紹（任天堂官方頁面）↗') : null)
-        : null,
+        : off ? h('section', { class: 'gdesc' }, h('p', { class: 'muted', text: '這款遊戲沒有中文或英文的官方簡介。' }), extLink(off.url, 'more-link', `到${off.c.name}的官方商品頁看介紹 ↗`)) : null,
       h('dl', { class: 'kvs' },
         row('發售日', d.rd ? d.rd.replace(/-/g, '/') : ''),
         row('廠商', d.pub),
@@ -709,12 +711,16 @@
         row('遊玩模式', modes.join('、')),
         row('功能', feats.length ? h('ul', { class: 'feats' }, feats.map((f) => h('li', { text: f }))) : ''),
         row('年齡分級', d.ar ? `${d.ar}（歐洲）` : '')),
-      h('div', { class: 'gfoot' }, h('p', null, `資料來源：${src}。發售日、容量等可能因地區而不同，以各區商店頁面為準。`)),
+      h('div', { class: 'gfoot' }, h('p', null, `資料來源：${src}（排在前面的優先）。發售日、容量等可能因地區而不同，以各區商店頁面為準。`)),
     ];
   }
 
   // ── 畫面：官方截圖與預告片 ──
-  const shotUrl = (hash, w) => `https://img-eshop.cdn.nintendo.net/i/${hash}.jpg?w=${w}`;
+  // 截圖有兩種來源：港台官方頁面的（eShop 圖片主機上的檔名）與日本商店的（「j:路徑」）。big＝放大檢視用的尺寸
+  const shotUrl = (s, big) =>
+    s.startsWith('j:')
+      ? `https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/-/Sites-all-master-catalog/ja_JP/${s.slice(2)}?sw=${big ? 1280 : 640}`
+      : `https://img-eshop.cdn.nintendo.net/i/${s}.jpg?w=${big ? 1000 : 640}`;
   function shotsPanel(g) {
     const d = g.info;
     const shots = (d && d.s) || [];
@@ -723,7 +729,9 @@
     const pic = (hash, i) => {
       if (S.meta.sample) { // 範例資料的圖片網址是假的：放一塊色塊示意
         const box = h('div', { class: 'shot sample', text: `範例畫面 ${i + 1}` });
-        box.style.background = `hsl(${(parseInt(hash.slice(0, 4), 16) || 0) % 360} 38% 46%)`;
+        let hue = 0;
+        for (const ch of hash.slice(-12)) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
+        box.style.background = `hsl(${hue} 38% 46%)`;
         return box;
       }
       const img = h('img', { alt: `遊戲畫面 ${i + 1}`, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
@@ -733,9 +741,9 @@
       img.addEventListener('error', () => {
         if (tried) return btn.remove();
         tried = true;
-        img.src = shotUrl(hash, 1000);
+        img.src = shotUrl(hash, true); // 小尺寸載不到就改用大尺寸
       });
-      img.src = shotUrl(hash, 640);
+      img.src = shotUrl(hash, false);
       return btn;
     };
     return [
@@ -782,7 +790,7 @@
     const count = h('p', { class: 'vcount', 'aria-live': 'polite' });
     const show = (k) => {
       cur = (k + n) % n;
-      img.src = shotUrl(shots[cur], 1000);
+      img.src = shotUrl(shots[cur], true);
       img.alt = `遊戲畫面 ${cur + 1}`;
       count.textContent = `${cur + 1} / ${n}`;
       if (game) setHash(`#g/${encodeURIComponent(game.key)}/p${cur}`, false);

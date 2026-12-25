@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHttp } from '../lib/http.mjs';
 import { run, packImg, unpackImg } from '../fetch.mjs';
-import { createWorld, GAMES, hkTitlePage } from './mockworld.mjs';
+import { createWorld, GAMES, hkTitlePage, jpItemPage } from './mockworld.mjs';
 import { snippet, langsFromEnglish, langsFromHk, mergeInfo, FEAT, PLAY } from '../lib/info.mjs';
 import { BASE } from '../lib/config.mjs';
 import { norm, latinTitle, splitEdition, imgHash, buildGroups } from '../lib/match.mjs';
@@ -112,7 +112,20 @@ test('日本商店清單頁解析：資料區塊與備援', () => {
 
 test('商品頁解析（日本、香港、美國）', () => {
   const jp = parseJpProduct(`<script type="application/ld+json">{"@context":"https://schema.org","@type":["Product","VideoGame"],"name":"レイトン教授と蒸気の新世界","gamePlatform":["Nintendo Switch 2"],"image":["https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/x/heroBanner/690b.jpg"]}</script><p>対応言語</p><p>日本語, 英語, 中国語 (簡体字), 中国語 (繁体字)</p>`);
-  assert.deepEqual(jp, { name: 'レイトン教授と蒸気の新世界', img: 'https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/x/heroBanner/690b.jpg', plat: 2, zh: 1 });
+  assert.deepEqual(jp, { name: 'レイトン教授と蒸気の新世界', img: 'https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/x/heroBanner/690b.jpg', plat: 2, zh: 1, info: {} });
+  // 實際的日本商品頁沒有結構化資料：名稱在 og:title，主機、語言、人數、截圖在規格表與圖片區
+  const jpHero = 'https://store-jp.nintendo.com/on/demandware.static/-/Sites-all-master-catalog/ja_JP/dw37bf995f/products/D70010000092842/heroBanner/' + 'a'.repeat(64) + '.jpg';
+  const jp2 = parseJpProduct(jpItemPage({ name: 'マリオカート ワールド', id: 70010000092842, plat: 2, zh: true, hero: jpHero, shots: [['dw8dcac88b', 'b'.repeat(64)], ['dw59f78df8', 'c'.repeat(64)]], handheld: false, cloud: false, online: true }));
+  assert.deepEqual(jp2, {
+    name: 'マリオカート ワールド', img: jpHero, plat: 2, zh: 1,
+    info: { s: ['j:dw8dcac88b/products/D70010000092842/screenShot/' + 'b'.repeat(64) + '.jpg', 'j:dw59f78df8/products/D70010000092842/screenShot/' + 'c'.repeat(64) + '.jpg'], L: ['ja', 'en', 'fr', 'zh-Hans', 'zh-Hant'], pub: '任天堂', pl: '1～4', plw: '2～8', plo: '2～24', pm: PLAY.tv | PLAY.table, f: FEAT.amiibo },
+  });
+  const jp3 = parseJpProduct(jpItemPage({ name: '日本語だけ', id: 70010000098399, plat: 1, zh: false, hero: jpHero }));
+  assert.equal(jp3.plat, 1);
+  assert.equal(jp3.zh, 0);
+  assert.equal(jp3.info.f, FEAT.cloud | FEAT.amiibo);
+  assert.equal(jp3.info.pm, PLAY.tv | PLAY.table | PLAY.hand);
+  assert.equal(jp3.info.s, undefined);
   const hk = parseHkProduct(`<head><meta property="og:title" content="雙人成行 (It Takes Two)"><meta property="og:image" content="https://store.nintendo.com.hk/media/catalog/product/a.jpg?x=1"></head>`);
   assert.deepEqual(hk, { name: '雙人成行 (It Takes Two)', img: 'https://store.nintendo.com.hk/media/catalog/product/a.jpg', plat: 1, zh: -1 });
   const us = parseUsProduct(`<meta property="og:title" content="Minecraft for Nintendo Switch - Nintendo Official Site"><script type="application/ld+json">{"@context":"https://schema.org/","@graph":[{"@type":["VideoGame","Product"],"name":"Minecraft","image":"https://assets.nintendo.com/image/upload/q_auto/f_auto/store/software/switch/70010000000964/a28a"}]}</script>`);
@@ -187,6 +200,21 @@ test('完整流程：第一次執行', async () => {
     const detail = await readJson(path.join(dirs.stateDir, 'detail-hk.json'));
     assert.equal(Object.keys(detail).length, world.games.filter((x) => x.ids.hk !== undefined && !x.gone).length, '讀過的商品頁都要把詳細資料存進狀態');
     assert.equal(meta.status.sources.hk.noDetail, 0);
+    // 只在日本賣的遊戲：詳細資料來自日本商店的商品頁
+    const jpOnly = world.games.find((x) => x.jpOnly && x.sale.jp);
+    if (jpOnly) {
+      const jpList = await readJson(path.join(dirs.outDir, 'sale', 'JP.json'));
+      const jr = jpList.items.find((r) => r[0] === jpOnly.ids.jp);
+      const ji = (await readJson(path.join(dirs.outDir, 'info', sh(jr[11]) + '.json')))[jr[11]];
+      assert.equal(ji.src, 'j');
+      assert.deepEqual(ji.L, { j: ['ja', 'en', 'fr'] });
+      assert.equal(ji.s.length, 2);
+      assert.ok(ji.s.every((x) => x.startsWith(`j:dw`) && x.includes(`/products/D${BASE + jpOnly.ids.jp}/screenShot/`)));
+    }
+    assert.ok(g.sale.jp === undefined || info.L.j, '同一款遊戲在日本也特價時，日本版的語言要另外列出');
+    const jpState = await readJson(path.join(dirs.stateDir, 'detail-jp.json'));
+    assert.equal(Object.keys(jpState).length, world.games.filter((x) => x.sale.jp).length, '日本特價中的遊戲都要讀過商品頁');
+    assert.equal(meta.status.sources.jpDetail.pending, 0);
   }
   assert.deepEqual(meta.status.images, { none: 0, cc: {} }, '沒有縮圖的筆數要記在狀態裡');
   assert.deepEqual(await readJson(path.join(dirs.stateDir, 'us-need.json')), []);
@@ -382,6 +410,9 @@ test('香港／台灣官方來源的解析（依實測到的結構）', () => {
   assert.deepEqual(mergeInfo({ hk: { t: '標語', d: '中文介紹', dl: 'zh', L: ['ja', 'zh-Hant'], pub: 'A', f: FEAT.demo }, eu: { d: 'English', dl: 'en', L: ['en', 'zh'], pub: 'B', dev: 'C', ar: 'PEGI 12', f: FEAT.cloud } }),
     { t: '標語', d: '中文介紹', dl: 'zh', L: { h: ['ja', 'zh-Hant'], e: ['en', 'zh'] }, pub: 'A', dev: 'C', ar: 'PEGI 12', f: FEAT.demo | FEAT.cloud, src: 'he' });
   assert.deepEqual(mergeInfo({ eu: { d: 'English', dl: 'en', L: ['en'] } }), { d: 'English', dl: 'en', L: { e: ['en'] }, src: 'e' });
+  // 只在日本賣的遊戲：用日本商店的規格與截圖；港台也有時，畫面以港台為主、日本的語言另外列
+  assert.deepEqual(mergeInfo({ jp: { s: ['j:dw1/products/D1/screenShot/x.jpg'], L: ['ja'], pub: '任天堂', pl: '1', pm: 7, f: FEAT.cloud } }), { s: ['j:dw1/products/D1/screenShot/x.jpg'], L: { j: ['ja'] }, pub: '任天堂', pl: '1', pm: 7, f: FEAT.cloud, src: 'j' });
+  assert.deepEqual(mergeInfo({ hk: { t: '標語', s: ['a'], L: ['zh-Hant'], pl: '1～2' }, jp: { s: ['j:x'], L: ['ja'], pl: '1～4', plo: '2～8', pub: '任天堂' } }), { t: '標語', s: ['a'], L: { h: ['zh-Hant'], j: ['ja'] }, pub: '任天堂', pl: '1～2', src: 'hj' });
   assert.equal(mergeInfo({}), null);
   assert.equal(mergeInfo({ hk: {} }), null, '什麼都沒讀到時不輸出');
   assert.equal(parseHkTitlePage(page.replace(', <span>中文 (繁體字)</span>', '').replace('"HAC"', '"BEE"')).zh, 0);
