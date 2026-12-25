@@ -427,7 +427,12 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   // 5a. 香港（台灣共用）：逐一讀官方商品頁。特價中的現在就查；沒特價的排到最後，用剩下的時間慢慢補。
   const hk = { looked: 0, fails: 0, blocked: false, status: 0, left: lim('HK_TITLE_LOOKUPS') };
   const hkTodo = (o) => !(hkMiss[o] && dayNum - hkMiss[o] < 14);
-  const hkSale = [...saleOffs.hk].sort((a, b) => a - b);
+  // 台灣也在特價的排前面：app 預設看台灣，名稱、圖片與詳細資料先補這些
+  const twOnSale = (o) => {
+    const p = prices.TW && prices.TW.get(o);
+    return p && isSale(p, nowSec) ? 1 : 0;
+  };
+  const hkSale = [...saleOffs.hk].sort((a, b) => twOnSale(b) - twOnSale(a) || a - b);
   async function hkLookups(cand) {
     const list = cand.slice(0, hk.left);
     hk.left -= list.length;
