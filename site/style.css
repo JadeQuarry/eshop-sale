@@ -303,7 +303,7 @@ s { text-decoration-thickness: 1px; }
 .set-group[open] { padding-bottom: 12px; }
 .set-group .set-say:empty, .gadmin .set-say:empty { display: none; }
 .fld { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-.fld input, .fld select { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 16px; min-height: 42px; }
+.fld input, .fld select { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background-color: var(--surface); color: var(--ink); font-size: 16px; min-height: 42px; }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .prose ul.words { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .words li:not(.muted) { display: inline-flex; align-items: center; padding-left: 12px; border: 1px solid var(--line); border-radius: 999px; }
