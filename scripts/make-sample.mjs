@@ -14,8 +14,8 @@ const http = (w) => createHttp({ fetchImpl: w.fetchImpl, defaults: { concurrency
 const env = { SCAN_MAX_OFFSET: '16000', FRONTIER_AHEAD: '1000', JP_LIST_MIN_MISSING: '5', CMP_SHARDS: process.env.CMP_SHARDS || '', INFO_SHARDS: process.env.INFO_SHARDS || '' };
 const now = new Date();
 const before = new Date(now.getTime() - 30 * 86400000);
-await run({ http: http(createWorld({ now: before, saleSeed: 11, adultPages: false })), stateDir, outDir, aliases, now: before, log: () => {}, env });
-const meta = await run({ http: http(createWorld({ now, saleSeed: 7, adultPages: false })), stateDir, outDir, aliases, now, log: () => {}, env });
+await run({ http: http(createWorld({ now: before, saleSeed: 11, sample: true })), stateDir, outDir, aliases, now: before, log: () => {}, env });
+const meta = await run({ http: http(createWorld({ now, saleSeed: 7, sample: true })), stateDir, outDir, aliases, now, log: () => {}, env });
 meta.sample = true;
 await fs.writeFile(path.join(outDir, 'meta.json'), JSON.stringify(meta));
 console.log(`範例資料已寫到 ${outDir}：${meta.games} 款遊戲、${meta.countries.map((c) => c.cc + ' ' + c.n).join('，')}`);

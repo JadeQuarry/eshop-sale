@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createHttp } from '../lib/http.mjs';
 import { run, packImg, unpackImg } from '../fetch.mjs';
 import { createWorld, GAMES, hkTitlePage, jpItemPage } from './mockworld.mjs';
+import '../../site/tags.js';
 import { snippet, langsFromEnglish, langsFromHk, mergeInfo, FEAT, PLAY } from '../lib/info.mjs';
 import { BASE } from '../lib/config.mjs';
 import { norm, latinTitle, splitEdition, imgHash, buildGroups, shardOf } from '../lib/match.mjs';
@@ -420,6 +421,16 @@ test('舊讀法留下的不完整詳細資料：下一次會重讀官方頁面�
   const before = world.calls['ec.nintendo.com'] || 0;
   await run({ http: fastHttp(world), ...dirs, aliases, now: new Date(next.getTime() + 86400000), log: () => {}, env: ENV });
   assert.equal((world.calls['ec.nintendo.com'] || 0) - before, 0, '已經用新讀法讀過的不用再讀');
+});
+
+test('玩家標籤：整理文字與統計', () => {
+  const { clean, tally } = globalThis.SSTags;
+  assert.equal(clean('  ＃適合　聚會 '), '適合 聚會');
+  assert.equal(clean('a\u200bb'), 'a b');
+  assert.equal(clean('一二三四五六七八九十甲乙丙'), '', '超過 12 個字不收');
+  assert.equal(clean('#'), '');
+  const docs = [{ uid: 'b', t: ['COOP', '好玩'], at: '2' }, { uid: 'a', t: ['Coop'], at: '1' }, { uid: 'a', t: ['coop'], at: '3' }];
+  assert.deepEqual(tally(docs, 'a'), [{ t: 'Coop', n: 2, mine: true }, { t: '好玩', n: 1, mine: false }], '大小寫視為同一個，同一個人只算一次');
 });
 
 test('容錯：商店網站擋連線時照樣完成，並留下說明', async () => {
