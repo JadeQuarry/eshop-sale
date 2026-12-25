@@ -87,6 +87,20 @@ service cloud.firestore {
         && request.resource.data.at == request.time;
     }
 
+    // ── 收藏特價通知的登記：文件 ID＝pc_ 或 sw_ 加上自己的代碼 ──
+    // d＝通知位址和收藏清單，手機上傳前就加密了，只有發通知的程式解得開。發通知的程式沒有身分，所以要讓它讀得到整份清單
+    function myPush(id) {
+      return request.auth != null && (id == 'pc_' + request.auth.uid || id == 'sw_' + request.auth.uid);
+    }
+    match /push/{id} {
+      allow list: if request.query.limit <= 300;
+      allow create, update: if myPush(id)
+        && request.resource.data.keys().hasAll(['d', 'at']) && request.resource.data.keys().hasOnly(['d', 'at'])
+        && request.resource.data.d is string && request.resource.data.d.size() <= 16000
+        && request.resource.data.at == request.time;
+      allow delete: if myPush(id);
+    }
+
     // 管理員名單：note＝這台裝置的名稱、by＝由哪一台加進來的
     function validAdmin(uid, d) {
       return uid.matches('[A-Za-z0-9]{20,40}')
