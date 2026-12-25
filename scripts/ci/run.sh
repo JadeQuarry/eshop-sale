@@ -34,11 +34,25 @@ push_orphan() {
 finish() {
   local code=$?
   trap - EXIT
+  if [ -n "${TICK:-}" ]; then
+    pkill -P "$TICK" 2>/dev/null
+    kill "$TICK" 2>/dev/null
+    wait "$TICK" 2>/dev/null
+  fi
   say "結束：exit $code　$(date -u +%FT%TZ)"
   push_orphan "$WORK/log" log "log $(date -u +%FT%TZ)" || echo "::warning::這次的紀錄沒有存成功"
   exit "$code"
 }
 trap finish EXIT
+
+# 一次更新可能跑一個多小時：每隔幾分鐘先把目前的紀錄存一次，中途也看得到進度
+(
+  exec </dev/null >/dev/null 2>&1
+  while sleep "${TICK_SECONDS:-300}"; do
+    push_orphan "$WORK/log" log "log（進行中）$(date -u +%FT%TZ)"
+  done
+) &
+TICK=$!
 
 say "開始：$(date -u +%FT%TZ)　event=${GITHUB_EVENT_NAME:-local}　mode=$MODE　full_scan=${FULL_SCAN:-}　run=${GITHUB_RUN_ID:-}　sha=${GITHUB_SHA:-}"
 
