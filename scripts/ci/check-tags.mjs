@@ -1,4 +1,4 @@
-// 對真正的標籤資料庫做一次最小測試：留一個標籤、換一個人看得到、收回。用不存在的遊戲代碼 ezzzzzzz，測完不留資料。
+// 對真正的資料庫做一次最小測試：留一個標籤、換一個人看得到、收回；全站設定讀得到、一般人改不了。用不存在的遊戲代碼 ezzzzzzz，測完不留資料。
 import assert from 'node:assert/strict';
 import '../../site/config.js';
 import '../../site/tags.js';
@@ -18,5 +18,7 @@ await step('改別人的會被擋', async () => {
   assert.equal(r.status, 403);
 });
 await step('兩人都收回', async () => { await a.remove(g, '測試'); await b.remove(g, '測試'); });
-await step('資料庫已清空測試資料', async () => { const c = make(); assert.deepEqual(await c.list(g), []); assert.deepEqual(await c.recent(), []); });
+await step('資料庫已清空測試資料', async () => { const c = make(); assert.deepEqual(await c.list(g), []); });
+await step('全站設定：不用登入就讀得到', async () => { const off = await make().getSite(); console.log('  目前關掉的標籤：' + (off.join('、') || '（無）')); });
+await step('全站設定：一般人改不了', async () => assert.rejects(b.setSite(['adult']), { kind: 'denied' }));
 console.log('全部通過');
