@@ -113,6 +113,11 @@ else
   exit 1
 fi
 
+# 抽查縮圖連不連得到（只問狀態、不下載；最多三分鐘，出錯也不影響這次更新）
+say ""
+say "── 抽查縮圖 ──"
+timeout 180 node scripts/ci/check-images.mjs 2>&1 | tee -a "$LOG" || true
+
 # 告訴 workflow 可以發布網站了。
 if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "deploy=1" >> "$GITHUB_OUTPUT"; fi
 say "資料已備妥，接著發布網站。"

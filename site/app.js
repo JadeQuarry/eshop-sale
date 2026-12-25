@@ -89,6 +89,9 @@
     n: (r) => 'https://img-eshop.cdn.nintendo.net/i/' + r + '?w=640', // 這個圖片主機只提供 640 以上的寬度
     c: (r) => 'https://images.ctfassets.net/o5v89n4kg6h4/' + r + '?w=240&fm=webp',
     u: (r) => 'https://assets.nintendo.com/image/upload/c_fill,w_240/q_auto/f_auto/' + r,
+    a: (r) => 'https://assets.nintendo.eu/image/private/f_auto,q_auto,w_240/' + r,
+    l: (r) => 'https://www.nintendo.com/hk/software/img/bnr/' + r, // 香港／台灣舊清單的宣傳圖（官方商品頁沒有圖時的備用）
+    t: (r) => 'https://www.nintendo.com/tw/software/img/bnr/' + r,
   };
   function imgUrl(p) {
     if (!p) return '';

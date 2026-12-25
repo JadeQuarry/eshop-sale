@@ -35,6 +35,8 @@ const IMG_PREFIX = [
   ['h', 'https://store.nintendo.com.hk/media/catalog/product/'],
   ['n', 'https://img-eshop.cdn.nintendo.net/i/'],
   ['c', 'https://images.ctfassets.net/o5v89n4kg6h4/'],
+  ['l', 'https://www.nintendo.com/hk/software/img/bnr/'],
+  ['t', 'https://www.nintendo.com/tw/software/img/bnr/'],
 ];
 export function packImg(url) {
   let u = String(url || '');
@@ -42,8 +44,17 @@ export function packImg(url) {
   u = u.replace('store-jp.nintendo.com/on/demandware.static', 'store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static');
   const us = u.match(/^https:\/\/assets\.nintendo\.com\/image\/upload\/(?:[^/]+\/)*?((?:store|ncom)\/.+)$/);
   if (us) return 'u:' + us[1];
+  const eu = u.match(/^https:\/\/assets\.nintendo\.eu\/image\/private\/(?:[^/]+\/)?([A-Za-z0-9_-]+)$/);
+  if (eu) return 'a:' + eu[1]; // 歐洲新的圖片主機：可以指定小尺寸
   for (const [k, p] of IMG_PREFIX) if (u.startsWith(p)) return k + ':' + u.slice(p.length);
   return u;
+}
+
+export function unpackImg(p) {
+  const s = String(p || '');
+  if (s[1] !== ':') return s;
+  const hit = IMG_PREFIX.find(([k]) => k === s[0]);
+  return hit ? hit[1] + s.slice(2) : '';
 }
 
 // 各國價格會存在狀態裡，這次沒查到的就沿用上次的。存檔格式：{ 編號: [原價, 特價(沒有就 -1), 特價開始, 特價結束, 查詢日] }
@@ -68,7 +79,7 @@ function dumpPrices(m) {
 }
 
 // 同一款遊戲在各區都有圖時，挑檔案最小的那個來源當縮圖（日本與美區可以指定小尺寸；香港官方圖最小也有一兩百 KB）
-const IMG_WEIGHT = { j: 1, u: 2, c: 3, e: 4, n: 6, h: 7 };
+const IMG_WEIGHT = { j: 1, u: 2, a: 2, c: 3, e: 4, n: 6, h: 7, l: 9, t: 9 };
 function lightestImg(urls) {
   let best = '';
   let bw = 99;
@@ -132,6 +143,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   for (const fam of ['us', 'hk', 'jp']) names[fam] = await readJson(S(`names-${fam}.json`), {});
   const usMiss = await readJson(S('us-miss.json'), {});
   const hkMiss = await readJson(S('hk-miss.json'), {});
+  const hkLegacyImg = await readJson(S('hk-legacy-img.json'), {}); // 香港／台灣舊清單附的宣傳圖：官方商品頁拿不到圖時的備用縮圖
   const prices = {};
   for (const c of COUNTRIES) prices[c.cc] = loadPrices(await readJson(S(`prices-${c.cc}.json`), {}));
   const setName = (fam, it) => {
@@ -166,21 +178,25 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   // 3a. 香港／台灣：官網舊版清單（一個月讀一次就夠）與官網軟體頁（最近與即將發售的遊戲）
   {
     let legacy = 0;
-    if (!meta.hkLegacyDay || dayNum - meta.hkLegacyDay >= 30) {
+    if (!meta.hkLegacyDay || dayNum - meta.hkLegacyDay >= 30 || meta.hkLegacyV !== 2) {
       let ok = false;
       for (const u of URLS.hkLegacy) {
         const res = await http.get(u);
         if (!res.ok) continue;
         ok = true;
-        for (const it of parseHkLegacy(res.text)) {
+        for (const it of parseHkLegacy(res.text, u.replace(/data\/json\/[^/]+$/, 'software/img/bnr/'))) {
           ids.hk.set.add(it.off);
+          if (it.thumb && !hkLegacyImg[it.off]) hkLegacyImg[it.off] = packImg(it.thumb);
           if (!names.hk[it.off]) {
             setName('hk', it);
             legacy++;
           }
         }
       }
-      if (ok) meta.hkLegacyDay = dayNum;
+      if (ok) {
+        meta.hkLegacyDay = dayNum;
+        meta.hkLegacyV = 2;
+      }
     }
     const res = await http.get(URLS.hkSoftware);
     const list = res.ok ? parseHkSoftwarePage(res.text) : [];
@@ -535,7 +551,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     for (const [k, v] of Object.entries(names[fam])) {
       const off = Number(k);
       if (!priced(fam, off)) continue;
-      recsByFam[fam].push({ fam, off, name: v[0], img: v[1] || '', plat: v[2] || 1, zh: v[3] === undefined ? -1 : v[3], proper: fam !== 'us' || v[5] === 1 });
+      const img = v[1] || (fam === 'hk' ? unpackImg(hkLegacyImg[k]) : '') || '';
+      recsByFam[fam].push({ fam, off, name: v[0], img, plat: v[2] || 1, zh: v[3] === undefined ? -1 : v[3], proper: fam !== 'us' || v[5] === 1 });
     }
   }
   const groups = buildGroups(recsByFam, aliases);
@@ -650,6 +667,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   for (const fam of ['us', 'hk', 'jp']) await writeJson(S(`names-${fam}.json`), names[fam]);
   await writeJson(S('us-miss.json'), usMiss);
   await writeJson(S('hk-miss.json'), hkMiss);
+  await writeJson(S('hk-legacy-img.json'), hkLegacyImg);
   for (const c of COUNTRIES) {
     await writeJson(S(`prices-${c.cc}.json`), dumpPrices(prices[c.cc]));
     await writeJson(S(`hist-${c.cc}.json`), hist[c.cc]);

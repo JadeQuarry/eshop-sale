@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createHttp } from '../lib/http.mjs';
-import { run } from '../fetch.mjs';
+import { run, packImg, unpackImg } from '../fetch.mjs';
 import { createWorld, GAMES } from './mockworld.mjs';
 import { BASE } from '../lib/config.mjs';
 import { norm, latinTitle, splitEdition, imgHash, buildGroups } from '../lib/match.mjs';
@@ -148,6 +148,23 @@ test('完整流程：第一次執行', async () => {
   assert.equal(meta.status.warnings.length, 0);
   assert.equal(meta.games >= GAMES.length - 2, true);
 
+  // 縮圖：每個地區的每一筆都要有圖；官方商品頁已經下架的舊遊戲，用舊清單附的圖當備用
+  for (const c of meta.countries) {
+    const list = await readJson(path.join(dirs.outDir, 'sale', c.cc + '.json'));
+    const none = list.items.filter((r) => !r[3]);
+    assert.equal(none.length, 0, `${c.cc} 有 ${none.length} 筆沒有縮圖：${none.slice(0, 3).map((r) => r[1]).join('、')}`);
+  }
+  {
+    const old = world.games.find((g) => g.hkOnly && g.gone);
+    for (const cc of ['TW', 'HK']) {
+      const list = await readJson(path.join(dirs.outDir, 'sale', cc + '.json'));
+      const row = list.items.find((r) => r[0] === old.ids.hk);
+      assert.ok(row, cc + ' 應該列出只剩舊清單有名稱的遊戲');
+      assert.equal(row[1], old.zh);
+      assert.equal(row[3], `t:${BASE + old.ids.hk}.jpeg`, '商品頁讀不到時改用舊清單的圖');
+    }
+  }
+
   // 特價清單內容：金額、折扣、截止時間都要對得上假資料
   const tw = await readJson(path.join(dirs.outDir, 'sale', 'TW.json'));
   const g0 = world.games[0];
@@ -217,7 +234,7 @@ test('完整流程：第一次執行', async () => {
   assert.deepEqual(meta.status.notes, [], '一次就查完時不該出現「補齊中」的說明');
   const twState = await readJson(path.join(dirs.stateDir, 'prices-TW.json'));
   assert.equal(Object.keys(twState).length, world.games.filter((g) => g.tw).length, '各國價格要存進狀態，下次才能接著用');
-  assert.equal(ids.jp.ids.length, GAMES.length);
+  assert.equal(ids.jp.ids.length, world.games.filter((g) => g.ids.jp !== undefined).length);
   const search = await readJson(path.join(dirs.outDir, 'search.json'));
   assert.ok(search.some((r) => r[1] === '薩爾達傳說 王國之淚' && r[2] === 'The Legend of Zelda: Tears of the Kingdom'));
 });
@@ -290,15 +307,19 @@ test('香港／台灣官方來源的解析（依實測到的結構）', () => {
   ]);
 
   const legacy = parseHkLegacy(JSON.stringify([
-    { title: '哆啦A夢 牧場物語', lang: 'CN', link: 'https://store.nintendo.com.hk/70010000049989' },
-    { title: '日文版遊戲', lang: 'JP', link: 'https://ec.nintendo.com/HK/zh/titles/70010000057568' },
+    { title: '哆啦A夢 牧場物語', lang: 'CN', thumb_img: 'HAC-P-A2PDD.jpg', link: 'https://store.nintendo.com.hk/70010000049989' },
+    { title: '日文版遊戲', lang: 'JP', thumb_img: '../../etc/passwd', link: 'https://ec.nintendo.com/HK/zh/titles/70010000057568' },
     { title: '連到日本商店的', lang: 'CN', link: 'https://ec.nintendo.com/JP/ja/titles/70010000000039' },
     { title: '盒裝版', lang: 'CN', link: '/switch/x/store/' },
-  ]));
+  ]), 'https://www.nintendo.com/tw/software/img/bnr/');
   assert.deepEqual(legacy, [
-    { off: 49989, name: '哆啦A夢 牧場物語', img: '', plat: 1, zh: 1 },
-    { off: 57568, name: '日文版遊戲', img: '', plat: 1, zh: 0 },
+    { off: 49989, name: '哆啦A夢 牧場物語', img: '', thumb: 'https://www.nintendo.com/tw/software/img/bnr/HAC-P-A2PDD.jpg', plat: 1, zh: 1 },
+    { off: 57568, name: '日文版遊戲', img: '', thumb: '', plat: 1, zh: 0 },
   ]);
+  assert.equal(parseHkLegacy(JSON.stringify([{ title: 'x', thumb_img: 'a.jpg', link: 'https://store.nintendo.com.hk/70010000049989' }]))[0].thumb, '', '沒給圖片資料夾時不猜網址');
+  assert.equal(packImg('https://www.nintendo.com/tw/software/img/bnr/HAC-P-A2PDD.jpg'), 't:HAC-P-A2PDD.jpg');
+  assert.equal(unpackImg('t:HAC-P-A2PDD.jpg'), 'https://www.nintendo.com/tw/software/img/bnr/HAC-P-A2PDD.jpg');
+  assert.equal(packImg('https://assets.nintendo.eu/image/private/f_auto,q_auto,w_500/otetrsuyeezkzywpsg4h'), 'a:otetrsuyeezkzywpsg4h');
   assert.deepEqual(parseHkLegacy('<html>不是 JSON</html>'), []);
 });
 

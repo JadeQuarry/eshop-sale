@@ -242,7 +242,8 @@ export function parseHkSoftwarePage(html) {
 }
 
 // 香港／台灣官網的舊版軟體清單（JSON，只收到 2022 年）：拿來認較早期的中文遊戲
-export function parseHkLegacy(text) {
+// imgBase：這份清單的圖片放在哪個資料夾（清單裡只寫檔名）
+export function parseHkLegacy(text, imgBase = '') {
   let arr;
   try {
     arr = JSON.parse(String(text || '').replace(/^\uFEFF/, ''));
@@ -257,7 +258,10 @@ export function parseHkLegacy(text) {
     const name = String(e.title || '').replace(/\s+/g, ' ').trim();
     if (!m || !name) continue;
     const lang = String(e.lang || '').toUpperCase();
-    out.push({ off: Number(m[1]) - BASE, name, img: '', plat: 1, zh: lang ? (lang.includes('CN') ? 1 : 0) : -1 });
+    // 舊清單附的宣傳圖（檔名）。尺寸很大，只在官方商品頁拿不到圖時才當備用縮圖。
+    const file = String(e.thumb_img_tw || e.thumb_img || '').trim();
+    const thumb = /^https:\/\/[^\s"'<>]+\.(?:jpe?g|png|webp)$/i.test(file) ? file : imgBase && /^[\w.\-]+\.(?:jpe?g|png|webp)$/i.test(file) ? imgBase + file : '';
+    out.push({ off: Number(m[1]) - BASE, name, img: '', thumb, plat: 1, zh: lang ? (lang.includes('CN') ? 1 : 0) : -1 });
   }
   return out;
 }

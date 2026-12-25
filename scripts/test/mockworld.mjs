@@ -3,7 +3,7 @@
 import { BASE, COUNTRIES } from '../lib/config.mjs';
 
 // [英文名, 香港／台灣商店名, 日本商店名, 主機(1=Switch 2=Switch 2), 美金定價, 有無中文(1/0), 旗標]
-// 旗標：J=只在日本賣、X=台灣沒上架
+// 旗標：J=只在日本賣、X=台灣沒上架、H=只在香港／台灣賣（一定有特價）、G=官方商品頁已經下架（讀不到，只剩舊清單有名稱與圖）
 export const GAMES = [
   ['The Legend of Zelda: Breath of the Wild', '薩爾達傳說 曠野之息', 'ゼルダの伝説 ブレス オブ ザ ワイルド', 1, 59.99, 1, ''],
   ['The Legend of Zelda: Tears of the Kingdom', '薩爾達傳說 王國之淚', 'ゼルダの伝説 ティアーズ オブ ザ キングダム', 1, 69.99, 1, ''],
@@ -71,6 +71,7 @@ export const GAMES = [
   ['Slay the Spire', 'Slay the Spire', 'Slay the Spire', 1, 24.99, 1, ''],
   ['', '', '桃太郎電鉄２ ～あなたの町も きっとある～ 東日本編＋西日本編', 2, 69.99, 0, 'J'],
   ['', '', 'SUNSOFT is Back! レトロゲームセレクション2', 1, 34.99, 0, 'J'],
+  ['', '只在港台上架的舊遊戲', '', 1, 19.99, 1, 'HG'],
 ];
 
 // 各國定價相對美金的倍率（概略）與尾數規則
@@ -119,9 +120,13 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
   const games = GAMES.map((g, i) => {
     const [en, zh, ja, plat, usd, zhOk, flags] = g;
     const jpOnly = flags.includes('J');
+    const hkOnly = flags.includes('H');
     const ids = {};
-    if (!jpOnly) for (const f of ['eu', 'us', 'hk']) ids[f] = START[f] + i * STEP[f];
-    ids.jp = START.jp + i * STEP.jp;
+    if (hkOnly) ids.hk = START.hk + i * STEP.hk;
+    else {
+      if (!jpOnly) for (const f of ['eu', 'us', 'hk']) ids[f] = START[f] + i * STEP[f];
+      ids.jp = START.jp + i * STEP.jp;
+    }
     const sale = {};
     for (const f of ['eu', 'us', 'hk', 'jp', 'tw']) {
       const r = rng(i * 101 + f.charCodeAt(0) * 17 + f.charCodeAt(1) + saleSeed * 1009);
@@ -130,7 +135,12 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
         sale[f] = { pct, start: nowSec - Math.floor(1 + r() * 9) * 86400, end: nowSec + Math.floor(1 + r() * 14) * 86400 + 3600 * 7 };
       }
     }
-    return { i, en, zh, ja, plat, usd, zhOk, tw: !jpOnly && !flags.includes('X'), jpOnly, ids, sale, hash: fakeHash(i + 1) };
+    if (hkOnly) {
+      for (const f of ['eu', 'us', 'jp']) delete sale[f];
+      sale.hk = sale.hk || { pct: Math.min(90, 50 + deeper), start: nowSec - 2 * 86400, end: nowSec + 5 * 86400 + 3600 * 7 };
+      sale.tw = sale.tw || sale.hk;
+    }
+    return { i, en, zh, ja, plat, usd, zhOk, tw: !jpOnly && !flags.includes('X'), jpOnly, hkOnly, gone: flags.includes('G'), ids, sale, hash: fakeHash(i + 1) };
   });
   const byFamOff = { eu: new Map(), us: new Map(), hk: new Map(), jp: new Map() };
   for (const g of games) for (const f of Object.keys(g.ids)) byFamOff[f].set(g.ids[f], g);
@@ -181,7 +191,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
   }
   function jpListHtml(page, saleOnly) {
     const per = 18;
-    const list = saleOnly ? jpOnSale : games;
+    const list = saleOnly ? jpOnSale : games.filter((g) => g.ids.jp !== undefined);
     const totalPages = Math.max(1, Math.ceil(list.length / per));
     const slice = list.slice((page - 1) * per, page * per);
     const data = {
@@ -252,7 +262,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
       const hk = u.pathname.match(/^\/HK\/zh\/titles\/(7001\d{10})$/);
       if (hk) {
         const g = byFamOff.hk.get(Number(hk[1]) - BASE);
-        if (!g) return html('<html><head><title>找不到指定的頁面。｜任天堂</title></head><body></body></html>', 404);
+        if (!g || g.gone) return html('<html><head><title>找不到指定的頁面。｜任天堂</title></head><body></body></html>', 404);
         return html(hkTitleHtml(g));
       }
       const m = u.pathname.match(/^\/US\/en\/titles\/(7001\d{10})$/);
@@ -262,7 +272,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
     }
     if (u.host === 'www.nintendo.com') {
       if (u.pathname === '/hk/software/switch') return html(`<html><body><div class="ncmn-grid">${hkGames.slice(0, 6).map(hkUnitHtml).join('')}</div></body></html>`);
-      if (/^\/(tw|hk)\/data\/json\/switch_software\.json$/.test(u.pathname)) return json(hkGames.slice(4, 12).map((g) => ({ release_date: '2022.6.24', title: g.zh, media: 'eshop', lang: g.zhOk ? 'CN' : 'JP', thumb_img: `${BASE + g.ids.hk}.jpeg`, link: `https://store.nintendo.com.hk/${BASE + g.ids.hk}`, platform: 'Nintendo Switch' })).concat([{ title: '只有盒裝版', media: 'package', lang: 'CN', link: '/switch/x/store/' }]));
+      if (/^\/(tw|hk)\/data\/json\/switch_software\.json$/.test(u.pathname)) return json(hkGames.slice(4, 12).concat(hkGames.filter((g) => g.hkOnly)).map((g) => ({ release_date: '2022.6.24', title: g.zh, media: 'eshop', lang: g.zhOk ? 'CN' : 'JP', thumb_img: `${BASE + g.ids.hk}.jpeg`, link: `https://store.nintendo.com.hk/${BASE + g.ids.hk}`, platform: 'Nintendo Switch' })).concat([{ title: '只有盒裝版', media: 'package', lang: 'CN', link: '/switch/x/store/' }]));
       const m = u.pathname.match(/^\/us\/store\/products\/([a-z0-9-]+)\/$/);
       const g = m && games.find((x) => x.en && `${slugify(x.en)}-switch${x.plat === 2 ? '-2' : ''}` === m[1]);
       if (!g) return html('not found', 404);
