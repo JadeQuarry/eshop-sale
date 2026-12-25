@@ -189,7 +189,7 @@ await step('收藏與不喜歡', async () => {
 await step('搜尋比價', async () => {
   const p = await open(URL0 + '#search', { db: false }); info(await settle(p, /可以搜尋/));
   const q = async (w) => { await p.evaluate((x) => { const i = document.querySelector('#searchAll'); i.value = x; i.dispatchEvent(new Event('input')); }, w); await sleep(250); return p.evaluate(() => [document.querySelector('.count').textContent, [...document.querySelectorAll('.result .title')].slice(0, 3).map((x) => x.textContent)]); };
-  for (const w of ['薩爾達', 'zelda', 'ゼルダ', '瑪利歐', 'mario kart', '寶可夢', 'Pokémon', 'pokemon', 'hades', '集合啦']) { const [t, l] = await q(w); check(`搜尋「${w}」`, l.length > 0, `${t}　${l.join('、')}`); }
+  for (const w of ['薩爾達', 'zelda', 'ゼルダ', '瑪利歐', 'mario kart', '寶可夢', 'Pokémon', 'pokemon', 'hades', '集合啦', 'lego star wars', 'dr mario', 'motogp26']) { const [t, l] = await q(w); check(`搜尋「${w}」`, l.length > 0, `${t}　${l.join('、')}`); }
   const [t] = await q('鬼'); info('一個字：' + t); const [t2] = await q('qqzzxx'); check('搜不到有說明', /找到 0 款/.test(t2), t2);
   await q('zelda'); await p.evaluate(() => document.querySelector('.result').click()); await p.waitForSelector('.gtabs', { timeout: 8000 }); await sleep(300); await p.goBack(); await sleep(400);
   check('從搜尋開遊戲再返回，搜尋字還在', await p.evaluate(() => document.querySelector('#searchAll').value === 'zelda' && document.querySelectorAll('.result').length > 0));

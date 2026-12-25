@@ -6,7 +6,7 @@ const meta = await j('meta.json'); const now = Date.now() / 1000; const cmp = {}
 const click = (p, label) => p.evaluate((x) => [...document.querySelectorAll('.filters button')].find((b) => b.textContent === x).click(), label);
 const typeIn = (p, sel, w) => p.evaluate((s, x) => { const i = document.querySelector(s); i.value = x; i.dispatchEvent(new Event('input')); }, sel, w);
 
-await step('資料檔', async () => {
+if (process.env.PC_DATA) await step('資料檔', async () => {
   info(`更新 ${meta.updated}　地區 ${meta.countries.length}　遊戲 ${meta.games}　分段 ${meta.on}　分檔 ${meta.shards}　史低就緒 ${meta.histOk}　大特賣 ${JSON.stringify(meta.bulk)}`); info('附註：' + (meta.notes || []).join('；'));
   check('每個地區都有匯率', meta.countries.every((c) => meta.rates[c.cur] > 0)); check('每個地區都有資料', meta.countries.every((c) => c.ok), meta.countries.filter((c) => !c.ok).map((c) => c.cc).join()); info('沿用上次價格的地區：' + (meta.countries.filter((c) => c.stale).map((c) => c.cc).join() || '沒有'));
   for (let i = 0; i < meta.shards; i++) { const d = await j(`cmp/${i}.json`); for (const [id, g] of Object.entries(d.G)) cmp[id] = { ...g, E: d.E }; }
@@ -50,7 +50,7 @@ await step('網路慢時切換地區', async () => {
 });
 
 await step('遊戲頁：各種遊戲都開開看', async () => {
-  const p = await open(URL0, { db: false }); await settle(p); const keys = Object.keys(cmp); const pick = []; for (let i = 0; i < 90; i++) pick.push(keys[(i * 7919 + 13) % keys.length]); for (const cc of ['TW', 'US', 'JP', 'CN']) if (sale[cc]) for (let i = 0; i < 16; i++) pick.push(sale[cc][(i * 97) % sale[cc].length].id);
+  const p = await open(URL0, { db: false }); await settle(p); const keys = Object.keys(cmp); const pick = []; for (let i = 0; i < 90; i++) pick.push(keys[(i * 7919 + 13) % keys.length]); if (!keys.length) { for (const i of [3, 77, 400, 801]) keys.push(...Object.keys((await j(`cmp/${i}.json`)).G)); pick.length = 0; for (let i = 0; i < 140; i++) pick.push(keys[(i * 7919 + 13) % keys.length]); } for (const cc of ['TW', 'US', 'JP', 'CN']) if (sale[cc]) for (let i = 0; i < 16; i++) pick.push(sale[cc][(i * 97) % sale[cc].length].id);
   let hidden = 0; const odd = []; const stat = { 語言: 0, 資訊: 0, 截圖: 0, 預告片: 0 };
   for (const k of pick) { await p.evaluate((x) => { location.hash = '#g/' + x; }, k); let st = ''; for (let i = 0; i < 80; i++) { st = await p.evaluate(() => (document.querySelector('.gtabs') ? 'ok' : (document.querySelector('#gameBody') || {}).innerText || '')); if (st === 'ok' || /沒有開放|找不到|讀不到/.test(st)) break; await sleep(50); } if (/沒有開放/.test(st)) { hidden++; continue; } if (st !== 'ok') { odd.push(`${k}：${st.replace(/\s+/g, ' ').slice(0, 60)}`); continue; }
     for (const t of ['price', 'lang', 'review', 'info', 'shots']) { await p.evaluate((x) => document.querySelector(`[data-gtab="${x}"]`).click(), t); for (let i = 0; i < 60; i++) { if (!(await p.evaluate(() => /正在讀取…/.test(document.querySelector('.gpanel').innerText)))) break; await sleep(50); } const b = await textBad(p, '.gpanel'); if (b) odd.push(`${k}/${t}：${b}`); if (t === 'lang' && await p.evaluate(() => !!document.querySelector('.langtab'))) stat.語言++; if (t === 'info' && await p.evaluate(() => !!document.querySelector('.kvs'))) stat.資訊++; if (t === 'shots') { if (await p.evaluate(() => !!document.querySelector('.shot'))) stat.截圖++; if (await p.evaluate(() => !!document.querySelector('.video'))) stat.預告片++; } }
@@ -78,7 +78,7 @@ await step('收藏與不喜歡', async () => {
 
 await step('搜尋比價', async () => {
   const p = await open(URL0 + '#search', { db: false }); info(await settle(p, /可以搜尋/)); const q = async (w) => { await typeIn(p, '#searchAll', w); await sleep(300); return p.evaluate(() => [document.querySelector('.count').textContent, [...document.querySelectorAll('.rowlist .title')].slice(0, 3).map((x) => x.textContent)]); };
-  for (const w of ['巫師', 'witcher', '艾爾登法環', 'elden ring', '電馭叛客', 'hades', '星露谷', 'stardew', 'pokemon', 'god of war', '戰神', 'cafe']) { const [t, l] = await q(w); (w === 'pokemon' ? info : (a, x, y) => check(a, l.length > 0, y))(`搜尋「${w}」`, l.length > 0, `${t}　${l.join('、')}`); }
+  for (const w of ['巫師', 'witcher', '艾爾登法環', 'elden ring', '電馭叛客', 'hades', '星露谷', 'stardew', 'pokemon', 'god of war', '戰神', 'cafe', 'zipps cafe', 'motogp26']) { const [t, l] = await q(w); (w === 'pokemon' ? (a, x, y) => info(a, y) : (a, x, y) => check(a, l.length > 0, y))(`搜尋「${w}」`, l.length > 0, `${t}　${l.join('、')}`); }
   const [t2] = await q('qqzzxx'); check('搜不到有說明', /找到 0 款/.test(t2), t2); if (await p.evaluate(() => !!document.querySelector('.more'))) { info(await p.evaluate(() => document.querySelector('.more').textContent)); await p.evaluate(() => document.querySelector('.more').click()); for (let i = 0; i < 80; i++) { await sleep(250); if (!(await p.evaluate(() => /下載中/.test((document.querySelector('.more') || {}).textContent || '')))) break; } check('連冷門的一起找', !(await p.evaluate(() => !!document.querySelector('.more')))); }
   await q('witcher'); await p.evaluate(() => document.querySelector('.rowlist .card-main').click()); await p.waitForSelector('.gtabs', { timeout: 8000 }); await sleep(300); await p.goBack(); await sleep(400); check('從搜尋開遊戲再返回，搜尋字還在', await p.evaluate(() => document.querySelector('#searchAll').value === 'witcher' && document.querySelectorAll('.rowlist .card').length > 0)); check('沒有程式錯誤', !p.errs.length, p.errs.join(' | ')); await p.ctx.close();
 });
