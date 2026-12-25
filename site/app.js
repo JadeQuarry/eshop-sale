@@ -665,6 +665,80 @@
       h('div', { class: 'gfoot' }, h('p', null, '同一款遊戲在不同地區的版本，內建的語言可能不一樣；這裡列的是各區官方商品頁標示的內容，購買前請以商店頁面為準。'))];
   }
 
+  // ── 評論上半部：玩家標籤（大家自己打字留下的，所有人都看得到；資料存取在 tags.js） ──
+  let tagStore; // undefined＝還沒判斷；null＝沒有設定資料庫，不顯示這一區
+  function playerTags() {
+    if (tagStore === undefined) {
+      const T = window.SSTags;
+      const cfg = window.SSSHOP_CONFIG || {};
+      tagStore = !T ? null : S.meta.sample ? T.demo() : cfg.apiKey && cfg.projectId ? T.firebase({ ...cfg, store }) : null;
+    }
+    return tagStore;
+  }
+  const TAG_ERR = {
+    bad: () => `標籤要有字，而且最多 ${window.SSTags.MAX_CHARS} 個字。`,
+    full: () => `這款遊戲你已經留了 ${window.SSTags.MAX_MINE} 個標籤，先按掉一個再加。`,
+    quota: () => '今天的免費用量用完了，明天再試。',
+    net: () => '連不上，請檢查網路後再試一次。',
+  };
+  const tagErr = (e) => (TAG_ERR[e && e.kind] || (() => '標籤沒有存成功，請稍後再試一次。'))();
+  const tagCodes = (entry) => [...new Set([entry.key, ...Object.entries(entry.c).map(([cc, p]) => codeOf(cc, p[0]))].filter(Boolean))];
+  function tagSection(g) {
+    const T = playerTags();
+    if (!T) return null;
+    const { MAX_CHARS, MAX_MINE } = window.SSTags;
+    const codes = tagCodes(g.entry);
+    const chips = h('ul', { class: 'ptags' });
+    const say = h('p', { class: 'ptag-say', role: 'status' });
+    let busy = false;
+    const act = async (job, done) => {
+      if (busy) return false;
+      busy = true;
+      say.textContent = '';
+      box.classList.add('busy');
+      try {
+        draw(await job());
+        if (done) say.textContent = done;
+        return true;
+      } catch (e) {
+        say.textContent = tagErr(e);
+        return false;
+      } finally {
+        busy = false;
+        box.classList.remove('busy');
+      }
+    };
+    const draw = (list) => {
+      chips.replaceChildren(...(list.length ? list.slice(0, 60).map((x) => h('li', null,
+        h('button', { type: 'button', class: 'ptag', 'aria-pressed': String(x.mine), title: x.mine ? '你留的，再按一次收回' : '我也覺得，加一票', 'aria-label': `${x.t}，${x.n} 人${x.mine ? '，包含你，按一下收回' : '，按一下加一票'}`,
+          onclick: () => act(() => (x.mine ? T.remove(codes, x.t) : T.add(codes, x.t))) }, x.t, h('b', { text: String(x.n) })),
+        T.isAdmin() ? h('button', { type: 'button', class: 'ptag-del', 'aria-label': `刪除所有人留的「${x.t}」`, title: '管理者：刪除所有人留的這個標籤', onclick: () => act(() => T.purge(codes, x.t), `已刪除「${x.t}」`) }, svg(CLOSE)) : null))
+        : [h('li', { class: 'muted', text: '還沒有人留下標籤，來當第一個。' })]));
+    };
+    const input = h('input', { type: 'text', id: 'ptagInput', maxlength: String(MAX_CHARS), placeholder: '例如：適合新手', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': `自訂標籤，最多 ${MAX_CHARS} 個字` });
+    const form = h('form', { class: 'ptag-form', hidden: true, onsubmit: async (ev) => {
+      ev.preventDefault();
+      if (await act(() => T.add(codes, input.value), '已留下標籤')) {
+        input.value = '';
+        open(false);
+      } else input.focus();
+    } }, input, h('button', { type: 'submit', class: 'ptag-ok' }, '留下'), h('button', { type: 'button', class: 'ptag-no', onclick: () => { say.textContent = ''; open(false); } }, '取消'));
+    const addBtn = h('button', { type: 'button', class: 'ptag-add', 'aria-expanded': 'false', onclick: () => open(true) }, '＋ 新增標籤');
+    const open = (on) => {
+      form.hidden = !on;
+      addBtn.hidden = on;
+      addBtn.setAttribute('aria-expanded', String(on));
+      (on ? input : addBtn).focus();
+    };
+    const box = h('section', { class: 'gsec ptag-box' }, h('h3', null, '玩家標籤'), chips, addBtn, form, say,
+      h('p', { class: 'ptag-hint', text: T.demo ? `這是預覽，標籤是範例，不會存下來。正式版的標籤所有人都看得到。` : `所有人都看得到，不會顯示是誰留的。最多 ${MAX_CHARS} 個字、一款遊戲最多留 ${MAX_MINE} 個；點別人的標籤可以加一票，點自己的可以收回。` }));
+    chips.replaceChildren(h('li', { class: 'muted', text: '正在讀取標籤…' }));
+    T.list(codes).then(draw).catch((e) => {
+      chips.replaceChildren(h('li', { class: 'muted', text: e && e.kind === 'quota' ? TAG_ERR.quota() : '讀不到標籤，請檢查網路後再試一次。' }));
+    });
+    return box;
+  }
+
   // ── 評論：任天堂商店沒有玩家評論，改放常用的評價來源 ──
   function reviewPanel(g) {
     const [zh, en, ja] = g.names || [];
@@ -673,7 +747,10 @@
     const q = encodeURIComponent;
     const link = (href, name, desc, term) =>
       extLink(href, 'rev', h('b', null, name, h('i', { 'aria-hidden': 'true' }, '↗')), h('span', null, desc), h('small', null, `搜尋：${term}`));
+    const tags = tagSection(g);
     return [
+      tags,
+      tags ? h('h3', { class: 'rev-head', text: '外部評價' }) : null,
       h('p', { class: 'gintro' }, '任天堂商店沒有玩家評論。下面幾個是常用的評價來源，點了會開新分頁，直接搜尋這款遊戲。'),
       h('div', { class: 'revs' },
         link(`https://www.google.com/search?q=${q(local + ' site:gamer.com.tw')}`, '巴哈姆特', '中文玩家的討論、心得與攻略（用 Google 找巴哈姆特站內的文章）', local),
@@ -929,6 +1006,44 @@
   }
 
   // ───────── 說明 ─────────
+  // 玩家標籤的說明；管理者（資料庫 admins 裡有這台裝置的代碼）另外看得到最近留下的標籤，可以直接刪
+  function tagAbout(T) {
+    const area = h('div', { class: 'tag-admin' });
+    const showRecent = async () => {
+      const docs = await T.recent();
+      const names = await Promise.all(docs.map((d) => getEntry(d.g).catch(() => null)));
+      area.replaceChildren(h('p', { class: 'muted', text: '你是管理者。下面是最近留下的標籤，按右邊的叉叉會把這款遊戲上所有人留的這個標籤刪掉。' }),
+        h('ul', { class: 'tag-recent' }, docs.flatMap((d, i) => d.t.map((t) => {
+          const e = names[i];
+          const li = h('li', null, h('b', { text: t }), h('span', { text: e ? e.n.find(Boolean) || d.g : d.g }),
+            h('button', { type: 'button', class: 'ptag-del', 'aria-label': `刪除「${t}」`, onclick: async () => {
+              try {
+                await T.purge(e ? tagCodes(e) : [d.g], t);
+                li.remove();
+              } catch (err) {
+                toast(tagErr(err));
+              }
+            } }, svg(CLOSE)));
+          return li;
+        }))));
+    };
+    const check = async () => {
+      area.replaceChildren(h('p', { class: 'muted', text: '確認中…' }));
+      try {
+        const { uid, admin } = await T.checkAdmin();
+        if (admin) return await showRecent();
+        area.replaceChildren(h('p', { class: 'muted' }, '這台裝置的代碼：', h('code', { text: uid }), '。這個代碼加進資料庫的 admins 之後，再按一次就會出現管理功能。'));
+      } catch (e) {
+        area.replaceChildren(h('p', { class: 'muted', text: tagErr(e) }));
+      }
+    };
+    return h('section', null, h('h2', null, '玩家標籤'),
+      h('ul', null,
+        h('li', null, '在遊戲頁面的「評論」分頁可以自己打字留標籤，所有打開這個網頁的人都看得到，但不會顯示是誰留的。'),
+        h('li', null, '不用註冊。第一次留標籤時會自動產生一個匿名代碼存在這台裝置裡，用來讓你收回自己的標籤；清除瀏覽器資料後就收不回了。'),
+        h('li', null, '請不要留下姓名、電話等個人資料。不當的標籤會由管理者刪除。')),
+      h('details', { class: 'admin-box' }, h('summary', null, '管理標籤（網站主人用）'), h('button', { type: 'button', class: 'toggle', onclick: check }, '確認管理者身分'), area));
+  }
   function renderAbout() {
     const m = S.meta;
     const warn = [...((m.status && m.status.notes) || []), ...((m.status && m.status.warnings) || [])];
@@ -938,7 +1053,7 @@
       h('section', null, h('h2', null, '怎麼用'),
         h('ul', null,
           h('li', null, '「特價」：選地區看現在打折的遊戲，可依折扣、價格、截止時間排序。'),
-          h('li', null, '點任何一款遊戲：打開遊戲頁面，上方有五個分頁——「價格」是各地區由便宜排到貴；「語言」是各區版本對應的語言；「評論」是巴哈姆特、Metacritic、YouTube 的評價連結；「資訊」是發售日、廠商、類型、容量、人數等；「畫面」是官方截圖與預告片。'),
+          h('li', null, '點任何一款遊戲：打開遊戲頁面，上方有五個分頁——「價格」是各地區由便宜排到貴；「語言」是各區版本對應的語言；「評論」是玩家標籤，以及巴哈姆特、Metacritic、YouTube 的評價連結；「資訊」是發售日、廠商、類型、容量、人數等；「畫面」是官方截圖與預告片。'),
           h('li', null, '語言、資訊、畫面取自任天堂官方商品頁：港台有賣的遊戲是中文資料，其餘先用歐洲官方的英文資料。遊戲介紹只放開頭一小段，完整內容請點連結到官方頁面看。這些資料是一款一款讀的，特價中的會先補齊。'),
           h('li', null, '任天堂香港官方頁面列為 18 歲以上、要先確認年齡才能看的遊戲，這裡不放畫面，只說明原因並附上官方頁面的連結。'),
           h('li', null, '「搜尋比價」：沒在特價的遊戲也查得到各地區的定價。'),
@@ -953,6 +1068,7 @@
           h('li', null, partyTag(), ' 任天堂官方把它歸在「派對」類型。按「特價」頁的「派對」可以只看這些；只在日本或美洲販售的遊戲沒有類型資料，不會標。'),
           h('li', null, h('span', { class: 'tag low', text: '史低' }), ` 目前是 ${m.since} 開始追蹤以來的最低價。追蹤滿 ${m.histMinDays} 天後才會出現。`),
           h('li', null, '綠色的「更便宜」提示：同一款遊戲在別的地區換算後比較便宜。'))),
+      playerTags() && !playerTags().demo ? tagAbout(playerTags()) : null,
       h('section', null, h('h2', null, '資料狀態'),
         h('p', { class: 'muted' }, `更新時間 ${new Date(m.updated).toLocaleString('zh-TW', { hour12: false })}，匯率日期 ${m.ratesDate || '—'}，可比價遊戲 ${m.games.toLocaleString('en-US')} 款。`),
         h('table', { class: 'status' },

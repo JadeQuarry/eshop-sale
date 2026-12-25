@@ -1,0 +1,47 @@
+rules_version = '2';
+// SSShop 玩家標籤的安全規則。貼到 Firebase 主控台的 Firestore →「規則」，按「發布」。
+service cloud.firestore {
+  match /databases/{db}/documents {
+    // 管理者：admins 裡有一筆文件，文件 ID 就是那台裝置的代碼（只能在 Firebase 主控台新增）
+    function isAdmin() {
+      return request.auth != null && exists(/databases/$(db)/documents/admins/$(request.auth.uid));
+    }
+    // 一個標籤：1～24 個字元，不能有換行與角括號
+    function word(x) {
+      return x is string && x.size() >= 1 && x.size() <= 24 && x.matches('[^\\s<>][^\\n\\r\\t<>]*');
+    }
+    // 一位玩家在一款遊戲最多 5 個標籤
+    function words(t) {
+      return t is list && t.size() >= 1 && t.size() <= 5
+        && word(t[0])
+        && (t.size() < 2 || word(t[1]))
+        && (t.size() < 3 || word(t[2]))
+        && (t.size() < 4 || word(t[3]))
+        && (t.size() < 5 || word(t[4]));
+    }
+    function validTags(d) {
+      return d.keys().hasAll(['g', 't', 'at']) && d.keys().hasOnly(['g', 't', 'at'])
+        && d.g is string && d.g.matches('[eujh][0-9a-z]{1,8}')
+        && words(d.t)
+        && d.at == request.time;
+    }
+
+    match /tags/{id} {
+      // 所有人都能看，但一次最多讀 300 筆
+      allow get: if true;
+      allow list: if request.query.limit <= 300;
+      // 只能寫自己的那一筆（文件 ID＝遊戲代碼_自己的代碼）
+      allow create, update: if request.auth != null
+        && id == request.resource.data.g + '_' + request.auth.uid
+        && validTags(request.resource.data);
+      allow delete: if request.auth != null && id == resource.data.g + '_' + request.auth.uid;
+      // 管理者可以修改或刪除任何人的，但不能幫別人新增
+      allow update: if isAdmin() && request.resource.data.g == resource.data.g && validTags(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /admins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid; // 只能查自己是不是管理者
+    }
+  }
+}
