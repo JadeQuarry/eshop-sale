@@ -371,12 +371,12 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     if (!canGo()) break;
     await refreshOther(cc, onSaleIn(FAMILY_REF[fam]));
   }
-  // 4c. 各國輪流把還沒查過、或隔比較久的價格補上。第一輪盡量補完，之後每次各補四分之一。
+  // 4c. 各國輪流把還沒查過、或隔比較久的價格補上。第一輪盡量補完，之後每次各補一半（一天更新一次，兩天輪完）。
   meta.rot = meta.rot || {};
   meta.rotDone = meta.rotDone || {};
   for (const t of others) {
     t.offs = famIds(t.fam);
-    t.quota = meta.rotDone[t.cc] ? Math.ceil(t.offs.length / 4) : t.offs.length;
+    t.quota = meta.rotDone[t.cc] ? Math.ceil(t.offs.length / 2) : t.offs.length;
     t.count = 0;
     t.stop = !t.offs.length;
   }

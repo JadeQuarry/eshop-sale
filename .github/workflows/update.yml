@@ -3,9 +3,12 @@ name: 更新特價資料
 # 這個檔只管「什麼時候跑」和「發布網站」，實際的工作都寫在 scripts/ci/run.sh。
 on:
   schedule:
-    # GitHub 用的是 UTC 時間。下面兩行等於台灣時間每天 05:23 與 17:23 各更新一次。
+    # 一天只更新一次：台灣時間 05:23（GitHub 用的是 UTC 時間）。
     - cron: '23 21 * * *'
-    - cron: '23 9 * * *'
+    # GitHub 的排程常常晚到，偶爾會漏掉。下面是備用的 06:47、08:13、11:19，今天已經更新過就會自己跳過（scripts/ci/run.sh）。
+    - cron: '47 22 * * *'
+    - cron: '13 0 * * *'
+    - cron: '19 3 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -37,7 +40,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 200
     outputs:
       deploy: ${{ steps.run.outputs.deploy }}
     steps:

@@ -81,21 +81,21 @@ export const LIMITS = {
   FRONTIER_BACK: 600,          // 每次往回重掃多少編號（補抓晚上架的）
   FRONTIER_AHEAD: 3000,        // 每次往前多掃多少編號（抓新遊戲）
   FULL_SCAN_DAYS: 14,          // 全部編號掃完一輪後，隔幾天再從頭掃一輪
-  PRICE_MINUTES: 50,           // 每次更新最多花幾分鐘查價格，沒查完的下次接著查
-  PRICE_REQUESTS: 12000,       // 每次更新最多送幾個價格查詢
-  NAME_MINUTES: 28,            // 每次更新最多花幾分鐘逐一查名稱
+  PRICE_MINUTES: 80,           // 每次更新最多花幾分鐘查價格，沒查完的下次接著查
+  PRICE_REQUESTS: 20000,       // 每次更新最多送幾個價格查詢
+  NAME_MINUTES: 55,            // 每次更新最多花幾分鐘逐一查名稱
   JP_LIST_MAX_PAGES: 420,      // 日本特價清單最多翻幾頁（一頁 18 款）
   JP_LIST_MIN_MISSING: 150,    // 缺名稱的特價遊戲超過這個數才去翻特價清單
-  JP_CATALOG_PAGES: 60,        // 日本全部遊戲的清單，每次接著往下翻幾頁（慢慢把沒特價的也認起來）
-  ITEM_LOOKUPS: 120,           // 日本每次最多逐一查幾個商品頁（補漏網之魚）
-  HK_TITLE_LOOKUPS: 2500,      // 香港／台灣每次最多逐一查幾個官方商品頁
-  US_RESOLVE: 3000,            // 美區每次最多解析幾個商品網址
-  US_PAGE_LOOKUPS: 1200,       // 美區每次最多讀幾個商品頁（補正式名稱與圖片；對不到歐版的遊戲只有這裡拿得到圖）
+  JP_CATALOG_PAGES: 120,        // 日本全部遊戲的清單，每次接著往下翻幾頁（慢慢把沒特價的也認起來）
+  ITEM_LOOKUPS: 240,           // 日本每次最多逐一查幾個商品頁（補漏網之魚）
+  HK_TITLE_LOOKUPS: 5000,      // 香港／台灣每次最多逐一查幾個官方商品頁
+  US_RESOLVE: 6000,            // 美區每次最多解析幾個商品網址
+  US_PAGE_LOOKUPS: 2400,       // 美區每次最多讀幾個商品頁（補正式名稱與圖片；對不到歐版的遊戲只有這裡拿得到圖）
   HISTORY_MIN_DAYS: 14,        // 追蹤滿幾天後才顯示「史低」標籤
   CMP_SHARDS: 64,              // 跨區比價資料切成幾個檔
   MAKER_SHARDS: 32,           // 廠商對照（哪家廠商有哪些遊戲）分成幾個檔
   INFO_SHARDS: 256,           // 遊戲詳細資料（語言、資訊、畫面）分成幾個檔，點進遊戲時才讀其中一個
-  JP_DETAIL_LOOKUPS: 1500,     // 日本每次最多讀幾個商品頁補詳細資料（規格表與截圖；特價中的先讀）
+  JP_DETAIL_LOOKUPS: 3000,     // 日本每次最多讀幾個商品頁補詳細資料（規格表與截圖；特價中的先讀）
 };
 
 export function limit(name) {

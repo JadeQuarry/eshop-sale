@@ -408,7 +408,16 @@
     h('button', { type: 'button', class: cls, title: '不喜歡，不再顯示這款遊戲', 'aria-label': `不喜歡「${title}」，不再顯示`, onclick: (ev) => { ev.stopPropagation(); dislike(key, title, cc, off); } }, svg(NOPE));
 
   // ───────── 收藏 ─────────
-  const onSaleNow = (e) => Object.values(e.c).some((p) => p[2] > 0 && live(p[3])); // 有任何一個地區在特價
+  // 選擇國家（pick.js）：價格清單、「最便宜」、收藏頁、紅點和特價通知都只看選好的國家
+  let PICK = null;
+  let favStale = false; // 在遊戲頁改選了國家，回到收藏頁時要重畫
+  function pickChanged() {
+    if (game && game.paintBest) game.paintBest();
+    favStale = true;
+    refreshFavDot();
+    if (PUSH) PUSH.sync();
+  }
+  const onSaleNow = (e) => Object.entries(e.c).some(([cc, p]) => PICK.has(cc) && p[2] > 0 && live(p[3])); // 有任何一個（選好的）國家在特價
   // 收藏特價通知（push.js）。收藏有變動，登記的清單也跟著更新；加收藏時就已經在特價的要記下來，免得又通知一次
   let PUSH = null;
   async function favChanged(key) {
@@ -674,6 +683,11 @@
     document.body.style.overflow = '';
     if (lastFocus && lastFocus.isConnected && lastFocus.focus) lastFocus.focus();
     lastFocus = null;
+    if (favStale && S.tab === 'fav') {
+      const y = window.scrollY;
+      renderFav().then(() => window.scrollTo(0, y));
+    }
+    favStale = false;
   }
 
   const officialUrl = (entry, prefer) => {
@@ -736,18 +750,26 @@
     me.names = entry.n;
     const rows = priceRows(entry);
     me.rows = rows;
-    const cheapest = rows.find((x) => x.eff > 0) || rows[0];
     const mark = markOfEntry(entry);
+    const saleTag = h('span', { class: 'tag pct', text: '特價中' });
     const chips = [
       entry.p === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : h('span', { class: 'tag', text: 'Switch' }),
       !siteOn('zh') ? null : entry.z === 1 ? h('span', { class: 'tag zh', text: '有中文' }) : entry.z === 2 ? h('span', { class: 'tag zh maybe', text: '可能有中文' }) : null,
       entry.y ? partyTag() : null, recTag(mark), ...catTags(mark),
-      rows.some((x) => x.sale) ? h('span', { class: 'tag pct', text: '特價中' }) : null,
+      saleTag,
     ];
-    const best = cheapest
-      ? h('p', { class: 'gbest' }, '最便宜：', h('span', { class: 'cc', text: cheapest.c.cc }), ` ${cheapest.c.name}　`, h('span', { class: 'nt' }, h('small', null, cheapest.c.cur === 'TWD' ? 'NT$' : '約 NT$'), nt(cheapest.twd)),
-        cheapest.sale ? h('span', { class: 'pct', text: ` −${Math.round((1 - cheapest.sale / cheapest.reg) * 100)}%` }) : null)
-      : null;
+    const best = h('p', { class: 'gbest' });
+    me.paintBest = () => {
+      const near = rows.filter((x) => PICK.has(x.c.cc)); // 有選國家的話，只看選好的
+      const x = near.find((r) => r.eff > 0) || near[0];
+      saleTag.hidden = !near.some((r) => r.sale);
+      best.hidden = !x;
+      if (x) {
+        best.replaceChildren('最便宜：', h('span', { class: 'cc', text: x.c.cc }), ` ${x.c.name}　`, h('span', { class: 'nt' }, h('small', null, x.c.cur === 'TWD' ? 'NT$' : '約 NT$'), nt(x.twd)),
+          x.sale ? h('span', { class: 'pct', text: ` −${Math.round((1 - x.sale / x.reg) * 100)}%` }) : '');
+      }
+    };
+    me.paintBest();
     const panel = h('div', { class: 'gpanel', role: 'tabpanel', id: 'gpanel', tabindex: '0' });
     me.panel = panel;
     const tabs = h('div', { class: 'gtabs', role: 'tablist', 'aria-label': '遊戲資料' },
@@ -818,17 +840,16 @@
       off ? extLink(off.url, 'btn-link', `到${off.c.name}的官方商品頁看 ↗`) : null);
   }
 
-  // ── 價格：各地區由便宜排到貴 ──
+  // ── 價格：各地區由便宜排到貴（可以選要列哪些國家，pick.js）──
   function pricePanel(g) {
     const entry = g.entry;
     const rows = g.rows;
     const ready = histReady();
-    const cheapest = rows.find((x) => x.eff > 0);
-    const list = h('ol', { class: 'rows' }, rows.map((x, i) => {
+    const draw = (part) => h('ol', { class: 'rows' }, part.map((x, i) => {
       const pct = x.sale ? Math.round((1 - x.sale / x.reg) * 100) : 0;
       const url = STORE_URL(x.c.cc, x.c.lang, x.id);
       const isLow = ready && x.sale && x.eff <= x.low;
-      return h('li', { class: 'row' + (x === cheapest ? ' best' : '') + (x.c.cc === S.cc ? ' here' : '') },
+      return h('li', { class: 'row' + (x === part.find((r) => r.eff > 0) ? ' best' : '') + (x.c.cc === S.cc ? ' here' : '') },
         h('span', { class: 'rank', text: String(i + 1) }),
         h('span', { class: 'where' }, h('span', { class: 'cc', text: x.c.cc }), x.c.name,
           url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `開啟${x.c.name}的商店頁面` }, '商店頁 ↗') : null),
@@ -837,13 +858,14 @@
           x.sale ? [h('span', null, money(x.sale, x.c.cur), ' ', h('s', null, money(x.reg, x.c.cur))), h('span', { class: 'pct', text: `−${pct}%` }), x.end ? h('span', null, `至 ${md(x.end * 1000)}`) : null] : h('span', null, x.reg > 0 ? money(x.reg, x.c.cur) : '免費', x.reg > 0 ? '（原價）' : ''),
           isLow && siteOn('low') ? h('span', { class: 'lowmark', text: '史低' }) : ready && x.low < x.eff ? h('span', null, `最低紀錄 ${money(x.low, x.c.cur)}（${md(x.lowDay * 86400000)}）`) : null));
     }));
+    const [pickBtn, pickPanel, list] = PICK.view(rows, draw);
     const foot = h('div', { class: 'gfoot' },
       h('p', null, `共 ${rows.length} 個地區有販售。台幣金額依 ${S.meta.ratesDate || ''} 匯率換算，未含刷卡海外手續費，實際以商店結帳金額為準。`),
       entry.z === 2 ? h('p', null, '「可能有中文」是依其他地區版本或中文商品名推定，購買前請再確認。') : null,
       h('p', null, '各地區的帳號與付款限制不同，部分地區（例如日本）不接受海外發行的信用卡，購買前請先確認。'),
       !siteOn('low') ? null : h('p', null, ready ? `史低是指 ${S.meta.since} 開始追蹤以來的最低價。` : `歷史低價從 ${S.meta.since} 開始累積，滿 ${S.meta.histMinDays} 天後才會標示史低。`),
       rows.length < 4 ? h('p', null, '只列出已確認是同一款遊戲的地區。各區商品編號不同，名稱對不上的地區暫時不會出現在這裡。') : null);
-    return [list, foot];
+    return [h('section', { class: 'gsec' }, h('div', { class: 'pickhead' }, h('h3', null, '各地區的價格'), pickBtn), pickPanel, list), foot];
   }
 
   // ── 語言：各地區版本對應的語言 ──
@@ -1232,13 +1254,13 @@
     if (!found.length) return empty();
     const items = found.map(({ k, e }) => {
       if (!e) return { k, e, onSale: 0, twd: Infinity };
-      const rows = priceRows(e);
+      const rows = priceRows(e).filter((x) => PICK.has(x.c.cc));
       const best = rows.find((x) => x.eff > 0) || rows[0];
       return { k, e, rows, best, onSale: rows.filter((x) => x.sale).length, twd: best ? best.twd : Infinity };
     }).sort((a, b) => (b.onSale > 0) - (a.onSale > 0) || a.twd - b.twd);
     const total = items.filter((x) => x.onSale).length;
     view.replaceChildren(
-      h('p', { class: 'count', text: `收藏 ${items.length} 款，其中 ${total} 款現在有地區在特價` }),
+      h('p', { class: 'count', text: `收藏 ${items.length} 款，其中 ${total} 款現在有地區在特價${PICK.list() ? `（只看你選的 ${PICK.list().length} 個國家）` : ''}` }),
       PUSH ? PUSH.box() : '',
       h('div', { class: 'rowlist' }, items.map(({ k, e, best, onSale }) => {
         if (!e) {
@@ -1253,7 +1275,7 @@
             h('span', { class: 'meta' },
               best ? h('span', null, '最便宜：', h('span', { class: 'cc' }, best.c.cc), ` ${best.c.name} ${best.c.cur === 'TWD' ? '' : '約 '}NT$`, h('b', null, nt(best.twd))) : null,
               e.y ? partyTag() : null, recTag(markOfEntry(e)), catTags(markOfEntry(e)),
-              onSale ? h('span', { class: 'onsale', text: `${onSale} 個地區特價中` }) : h('span', { text: '目前沒有特價' }))),
+              onSale ? h('span', { class: 'onsale', text: `${onSale} 個地區特價中` }) : h('span', { text: best ? '目前沒有特價' : '你選的國家沒有販售' }))),
           starBtn(k, 'star'));
       })),
       nopeSection() || '');
@@ -1596,6 +1618,7 @@
         h('ul', null,
           h('li', null, '「特價」：選地區看現在打折的遊戲，可依折扣、價格、截止時間排序。'),
           h('li', null, '點任何一款遊戲：打開遊戲頁面，上方有五個分頁——「價格」是各地區由便宜排到貴；「語言」是各區版本對應的語言；「評論」是' + (siteOn('tags') ? '玩家標籤，以及' : '') + '巴哈姆特、Metacritic、YouTube 的評價連結；「資訊」是發售日、廠商、類型、容量、人數等；「畫面」是官方截圖與預告片。'),
+          h('li', null, '遊戲頁的價格清單上方有「選擇國家」，可以只列出你想看的國家。「收藏」頁的最便宜、紅點和特價通知也會照著看。選好的只存在這台裝置。'),
           h('li', null, '語言、資訊、畫面取自任天堂官方商品頁：港台有賣的遊戲是中文資料，其餘先用歐洲官方的英文資料。遊戲介紹只放開頭一小段，完整內容請點連結到官方頁面看。這些資料是一款一款讀的，特價中的會先補齊。'),
           h('li', null, '任天堂香港或日本官方頁面列為 18 歲以上、要先確認年齡才能看的遊戲，這裡不放畫面，只說明原因並附上官方頁面的連結。'),
           h('li', null, '「搜尋比價」：沒在特價的遊戲也查得到各地區的定價。'),
@@ -1606,10 +1629,10 @@
       !PUSH ? null : h('section', null, h('h2', null, '特價通知'),
         h('ul', null,
           h('li', null, '在「收藏」頁最上面按「開啟通知」。收藏的遊戲開始特價時，會跳出遊戲名稱、折扣、最便宜的地區、價格和截止時間，點了就打開那款遊戲。'),
-          h('li', null, '不管哪個地區都會通知。已經有地區在特價的遊戲，要有別的地區變成最便宜的才會再通知一次。'),
+          h('li', null, '任何地區開始特價都會通知；用「選擇國家」選過的話，只看選好的國家。已經有地區在特價的遊戲，要有別的地區變成最便宜的才會再通知一次。'),
           h('li', null, 'iPhone、iPad 要先把這個網頁加入主畫面，再從那個圖示打開來按。每台裝置要各自開啟，SSShop PC 也要另外開啟。'),
-          h('li', null, '每天早上、下午、傍晚各檢查一次。同時超過三款就合成一則。晚上 10 點到早上 8 點半不發，等早上再一起通知。'),
-          h('li', null, '開啟後，這台裝置的收藏清單和通知位址會加密存到資料庫，只有發通知的程式解得開。按「關閉」就會刪掉。'))),
+          h('li', null, '每天早上 9 點左右檢查一次。同時超過三款就合成一則。'),
+          h('li', null, '開啟後，這台裝置的收藏清單、選好的國家和通知位址會加密存到資料庫，只有發通知的程式解得開。按「關閉」就會刪掉。'))),
       h('section', null, h('h2', null, '標籤的意思'),
         h('ul', null,
           !siteOn('zh') ? null : h('li', null, h('span', { class: 'tag zh', text: '中文' }), ' 資料明確標示有中文。'),
@@ -1631,7 +1654,7 @@
           h('li', null, '台幣金額是用匯率換算的參考值，沒有算刷卡的海外交易手續費。'),
           h('li', null, '各地區的帳號、付款方式與內容都可能不同。部分地區（例如日本）不接受海外發行的信用卡，追加內容也要跟遊戲本體同一區才能用。'),
           h('li', null, '各地區的商品編號互不相通，跨區比價是靠遊戲名稱配對。名稱差太多的遊戲可能配不起來，會各自獨立顯示。'),
-          h('li', null, '資料每天凌晨與下午各自動更新一次，特價開始與結束的當下可能有幾個小時的落差。')))));
+          h('li', null, '資料每天清晨更新一次，白天才開始的特價，要到隔天早上才看得到。')))));
   }
 
   // ───────── 分頁切換與啟動 ─────────
@@ -1703,8 +1726,9 @@
     showUpdated();
     showAdminTab();
     showNotice();
+    PICK = SSPick.create({ store, h, countries: S.meta.countries, changed: pickChanged });
     const T = playerTags();
-    if (T && T.putPush && SSSHOP_CONFIG.push) PUSH = SSPush.create({ site: 'sw', name: 'SSShop', keys: SSSHOP_CONFIG.push, store, db: T, h, favs: () => [...S.favs].filter((k) => !S.nopeCodes.has(k)) });
+    if (T && T.putPush && SSSHOP_CONFIG.push) PUSH = SSPush.create({ site: 'sw', name: 'SSShop', keys: SSSHOP_CONFIG.push, store, db: T, h, area: PICK.list, favs: () => [...S.favs].filter((k) => !S.nopeCodes.has(k)) });
     // 全站設定：第一次來的人先等一下設定（最多 2 秒）再顯示；來過的人先照上次的顯示，讀到新設定有變再重畫
     const site = loadSite();
     if (store.get('site', null) === null) {

@@ -4,7 +4,7 @@
 
 ## 它怎麼運作
 
-1. GitHub 每天自動執行兩次 `scripts/fetch.mjs`（台灣時間 05:23、17:23），去抓各地區的價格。
+1. GitHub 每天自動執行一次 `scripts/fetch.mjs`（台灣時間 05:23），去抓各地區的價格。GitHub 的排程常常晚到，偶爾會漏掉，所以另外排了 06:47、08:13、11:19 備用，今天已經更新過就會自己跳過。
 2. 抓完產生一批資料檔，連同 `site/` 裡的網頁一起發布到 GitHub Pages。
 3. 你用手機或電腦開網址就能看。平常不需要做任何事。
 
@@ -25,7 +25,7 @@
 
 在「收藏」頁按「開啟通知」，收藏的遊戲開始特價時就會跳到手機。iPhone、iPad 要先加入主畫面，從圖示打開來按。
 
-通知是從 [steam-sale](https://github.com/JadeQuarry/steam-sale) 專案發的（兩個網站一起），什麼時候檢查、什麼情況會通知、存了什麼，都寫在那邊的 README。這裡只有網頁的一半：`site/push.js`、`site/sw.js` 跟那邊是同一份檔案，改了要兩邊一起更新。
+通知是從 [steam-sale](https://github.com/JadeQuarry/steam-sale) 專案發的（兩個網站一起），什麼時候檢查、什麼情況會通知、存了什麼，都寫在那邊的 README。這裡只有網頁的一半。`site/push.js`、`site/sw.js` 和「選擇國家」的 `site/pick.js` 跟那邊是同一份檔案，改了要兩邊一起更新。
 
 ## 管理員設定
 
@@ -106,7 +106,7 @@
 |---|---|
 | 增減地區、改地區順序 | `scripts/lib/config.mjs` 的 `COUNTRIES` |
 | 手動指定兩個名稱是同一款遊戲 | `scripts/aliases.json` |
-| 改更新時間 | `.github/workflows/update.yml` 的 `cron`（用的是 UTC 時間，台灣時間減 8 小時） |
+| 改更新時間 | `.github/workflows/update.yml` 的 `cron`（用的是 UTC 時間，台灣時間減 8 小時）。「今天已經更新過」是從 `scripts/ci/run.sh` 的 `DAY_START` 算起 |
 | 改每次更新要做哪些步驟 | `scripts/ci/run.sh` |
 | 開關玩家標籤、成人向等 | 網站上的「管理員設定」 |
 | 改畫面 | `site/index.html`、`site/style.css`、`site/app.js` |
