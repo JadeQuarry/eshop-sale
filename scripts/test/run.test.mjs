@@ -375,6 +375,22 @@ test('完整流程：隔天只做日常更新，20 天後更低價會標史低',
   assert.ok(hk4.items.every((x) => x[10] === 0), '價格回到比史低高時不該標史低');
 });
 
+test('美國商店有價格、卻沒有商品頁的：不會誤以為網站不給連，新遊戲照樣認得；查不到的記下來，不用每次重查', async () => {
+  const dirs = await tmpDirs();
+  const go = async (day, opt) => {
+    const now = new Date(day + 'T12:00:00Z');
+    const world = createWorld({ now, saleSeed: 3, ...opt });
+    const meta = await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
+    return { world, warnings: meta.status.warnings, known: Object.keys(await readJson(path.join(dirs.stateDir, 'names-us.json'))).length };
+  };
+  const a = await go('2026-12-01', { hold: 3 });
+  const b = await go('2026-12-09', { ghosts: 40 });
+  assert.deepEqual(b.warnings, []);
+  assert.equal(b.known, a.known + 3, '新上架的三款都認得');
+  const c = await go('2026-12-10', { ghosts: 40 });
+  assert.equal(c.world.calls['ec.nintendo.com'] || 0, 0, '沒有商品頁的，隔天不用再查');
+});
+
 test('上次列出來卻沒有縮圖的美區遊戲：這次會直接讀官方商品頁補圖', async () => {
   const now = new Date('2026-12-24T12:00:00Z');
   const world = createWorld({ now });

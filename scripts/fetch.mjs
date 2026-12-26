@@ -515,6 +515,13 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     let blocked = false;
     let lastStatus = 0;
     let left = lim('US_RESOLVE');
+    // 有些商品有價格、卻沒有商品頁，官方會一直轉到「所有遊戲」。連續很多個都查不到時，拿幾款以前查得到的再試：
+    // 它們也查不到，才是網站不給連
+    let alive = null;
+    const siteWorks = () => (alive ||= (async () => {
+      for (const o of [...saleOffs.us].filter((x) => nm[x] && nm[x][4]).slice(0, 3)) if ((await resolveUsSlug(http, BASE + o)).slug) return true;
+      return false;
+    })());
     const resolveMany = async (list) => {
       const cand = list.slice(0, left);
       left -= cand.length;
@@ -528,8 +535,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         } else {
           fails++;
           lastStatus = r.status;
-          if (r.status === 404 || r.status === 200 || (r.status >= 300 && r.status < 400)) usMiss[o] = dayNum;
-          if (ok === 0 && fails >= 25) blocked = true;
+          if (r.status === 404 || r.status === 200 || r.status === -1 || (r.status >= 300 && r.status < 400)) usMiss[o] = dayNum; // -1＝一直轉來轉去
+          if (ok === 0 && fails >= 25 && !(await siteWorks())) blocked = true;
         }
       });
     };
