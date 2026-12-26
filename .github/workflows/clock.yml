@@ -1,0 +1,27 @@
+name: 定時檢查
+
+# 整天每半小時看一次要不要更新，輪到了就請「更新特價資料」去做。怎麼判斷寫在 scripts/ci/clock.sh。
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # 請「更新特價資料」開始跑
+
+concurrency:
+  group: clock
+  cancel-in-progress: false
+
+jobs:
+  clock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/ci/clock.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # 一天三次的起點（臺灣時間）：港台、日本、美洲都換檔之後；一次更新大約要一小時
+          SLOTS: '01:30 09:30 17:30'

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 主程式：抓各區遊戲清單與價格 → 換算新台幣 → 跨區配對 → 累積歷史低價 → 輸出 app 要讀的資料檔。
-// 用法：node scripts/fetch.mjs      （GitHub Actions 每天會自動執行）
+// 用法：node scripts/fetch.mjs      （GitHub Actions 每天會自動執行三次）
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -371,12 +371,12 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     if (!canGo()) break;
     await refreshOther(cc, onSaleIn(FAMILY_REF[fam]));
   }
-  // 4c. 各國輪流把還沒查過、或隔比較久的價格補上。第一輪盡量補完，之後每次各補一半（一天更新一次，兩天輪完）。
+  // 4c. 各國輪流把還沒查過、或隔比較久的價格補上。第一輪盡量補完，之後每次各補四分之一（一天更新三次，一天多一點輪完）。
   meta.rot = meta.rot || {};
   meta.rotDone = meta.rotDone || {};
   for (const t of others) {
     t.offs = famIds(t.fam);
-    t.quota = meta.rotDone[t.cc] ? Math.ceil(t.offs.length / 2) : t.offs.length;
+    t.quota = meta.rotDone[t.cc] ? Math.ceil(t.offs.length / 4) : t.offs.length;
     t.count = 0;
     t.stop = !t.offs.length;
   }

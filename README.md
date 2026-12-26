@@ -4,7 +4,7 @@
 
 ## 它怎麼運作
 
-1. GitHub 每天自動執行一次 `scripts/fetch.mjs`（臺灣時間 05:23），去抓各地區的價格。GitHub 的排程常常晚到，偶爾會漏掉，所以另外排了 06:47、08:13、11:19 備用，今天已經更新過就會自己跳過。
+1. GitHub 每天自動執行三次 `scripts/fetch.mjs`，去抓各地區的價格，分別在臺灣時間 01:30、09:30、17:30 之後。GitHub 的排程常常晚到好幾個小時，也會漏掉，所以不直接排這三個時間，而是整天每半小時檢查一次（`.github/workflows/clock.yml`）：這個時段還沒更新過，先到的那一次就更新。
 2. 抓完產生一批資料檔，連同 `site/` 裡的網頁一起發布到 GitHub Pages。
 3. 你用手機或電腦開網址就能看。平常不需要做任何事。
 
@@ -106,7 +106,7 @@
 |---|---|
 | 增減地區、改地區順序 | `scripts/lib/config.mjs` 的 `COUNTRIES` |
 | 手動指定兩個名稱是同一款遊戲 | `scripts/aliases.json` |
-| 改更新時間 | `.github/workflows/update.yml` 的 `cron`（用的是 UTC 時間，臺灣時間減 8 小時）。「今天已經更新過」是從 `scripts/ci/run.sh` 的 `DAY_START` 算起 |
+| 改更新時間 | `.github/workflows/clock.yml` 的 `SLOTS`（臺灣時間，用空格隔開，要幾次就寫幾個） |
 | 改每次更新要做哪些步驟 | `scripts/ci/run.sh` |
 | 開關玩家標籤、成人向等 | 網站上的「管理員設定」 |
 | 改畫面 | `site/index.html`、`site/style.css`、`site/app.js` |
@@ -134,8 +134,10 @@ scripts/         抓資料的程式
   lib/           各資料來源、價格、配對的程式（info.mjs 是遊戲頁面用的詳細資料）
   aliases.json   別名表
   test/          自動測試與測試用的假資料
-  ci/run.sh      每次更新實際執行的步驟（排程會呼叫它）
-.github/workflows/update.yml   每天自動更新的排程（只管何時跑和發布網站）
+  ci/run.sh      每次更新實際執行的步驟
+  ci/clock.sh    決定現在要不要更新（一天三次）
+.github/workflows/clock.yml    每半小時檢查一次的排程，三次更新的時間寫在裡面的 SLOTS
+.github/workflows/update.yml   更新資料並發布網站
 .github/workflows/probe.yml    手動的「調查資料來源」：跑 scripts/ci/ 底下指定的調查腳本，只讀、不發布
 ```
 

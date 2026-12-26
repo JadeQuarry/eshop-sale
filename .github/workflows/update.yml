@@ -1,20 +1,14 @@
 name: 更新特價資料
 
-# 這個檔只管「什麼時候跑」和「發布網站」，實際的工作都寫在 scripts/ci/run.sh。
+# 這個檔只管「怎麼跑」和「發布網站」，實際的工作都寫在 scripts/ci/run.sh。
+# 一天更新三次，什麼時候跑由「定時檢查」（clock.yml）決定。
 on:
-  schedule:
-    # 一天只更新一次：臺灣時間 05:23（GitHub 用的是 UTC 時間）。
-    - cron: '23 21 * * *'
-    # GitHub 的排程常常晚到，偶爾會漏掉。下面是備用的 06:47、08:13、11:19，今天已經更新過就會自己跳過（scripts/ci/run.sh）。
-    - cron: '47 22 * * *'
-    - cron: '13 0 * * *'
-    - cron: '19 3 * * *'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'update＝更新資料並發布網站；probe＝只檢查各資料來源連不連得上'
+        description: 'update＝更新資料並發布網站；auto＝定時檢查叫的例行更新；probe＝只檢查各資料來源連不連得上'
         type: choice
-        options: [update, probe]
+        options: [update, auto, probe]
         default: update
       full_scan:
         description: '完整重掃所有商品編號（平常不用勾，每 7 天會自動做一次）'

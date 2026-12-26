@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # 由 .github/workflows/update.yml 呼叫，每次更新實際要做的事都在這裡。
-# 環境變數：MODE（update 或 probe）、FULL_SCAN（1＝完整重掃）、GITHUB_TOKEN。
+# 環境變數：MODE（update、auto 或 probe）、FULL_SCAN（1＝完整重掃）、GITHUB_TOKEN。
 set -uo pipefail
 
 MODE="${MODE:-update}"
 REMOTE_URL="${REMOTE_URL:-https://x-access-token:${GITHUB_TOKEN:-}@github.com/${GITHUB_REPOSITORY:-}.git}"
 FETCH_CMD="${FETCH_CMD:-node scripts/fetch.mjs}"
 PROBE_CMD="${PROBE_CMD:-node scripts/probe.mjs}"
-DAY_START="${DAY_START:-05:00}" # 新的一天從臺灣時間幾點算起（例行更新排在清晨 5 點多）
 BOT_NAME='github-actions[bot]'
 BOT_MAIL='41898282+github-actions[bot]@users.noreply.github.com'
 
@@ -41,8 +40,7 @@ finish() {
     wait "$TICK" 2>/dev/null
   fi
   say "結束：exit $code　$(date -u +%FT%TZ)"
-  # 跳過的那幾次不存紀錄，才不會蓋掉今天真正更新的那一份
-  [ -n "${SKIP:-}" ] || push_orphan "$WORK/log" log "log $(date -u +%FT%TZ)" || echo "::warning::這次的紀錄沒有存成功"
+  push_orphan "$WORK/log" log "log $(date -u +%FT%TZ)" || echo "::warning::這次的紀錄沒有存成功"
   exit "$code"
 }
 trap finish EXIT
@@ -58,8 +56,8 @@ TICK=$!
 
 say "開始：$(date -u +%FT%TZ)　event=${GITHUB_EVENT_NAME:-local}　mode=$MODE　full_scan=${FULL_SCAN:-}　run=${GITHUB_RUN_ID:-}　sha=${GITHUB_SHA:-}"
 
-# 排程的例行更新不做來源檢查；手動執行或程式有更動時才做。
-if { [ "$MODE" = probe ] && [ -z "${ARGS:-}" ]; } || { [ "$MODE" != probe ] && [ "${GITHUB_EVENT_NAME:-}" != schedule ]; }; then
+# 例行更新（auto）不做來源檢查；手動執行或程式有更動時才做。
+if { [ "$MODE" = probe ] && [ -z "${ARGS:-}" ]; } || [ "$MODE" = update ]; then
   say ""
   say "── 檢查資料來源 ──"
   $PROBE_CMD 2>&1 | tee -a "$LOG"
@@ -75,6 +73,7 @@ if [ "$MODE" = probe ]; then
 fi
 
 say ""
+now="$(date +%s)" # 這次更新從什麼時候開始，最後記到 last-full.txt，定時檢查（clock.sh）會看
 say "── 取回上次的狀態 ──"
 if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
   if git fetch -q --depth=1 origin state && git archive FETCH_HEAD | tar -x -C state; then
@@ -85,20 +84,6 @@ if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
   fi
 else
   say "還沒有存過狀態，這是第一次。"
-fi
-
-# 一天只更新一次。GitHub 的排程常常晚到幾個小時，偶爾還會漏掉，所以同一個早上排了好幾個時間：
-# 今天已經完整更新過的話，後面幾次就直接結束，不重抓、也不重新發布。
-now="$(date +%s)"
-if [ "${GITHUB_EVENT_NAME:-}" = schedule ]; then
-  last="$(cat state/last-full.txt 2>/dev/null)"
-  today="$(date -d "$(TZ=Asia/Taipei date +%F) $DAY_START +0800" +%s)"
-  if [ "$today" -gt "$now" ]; then today=$((today - 86400)); fi
-  if [[ "$last" =~ ^[0-9]+$ ]] && [ "$last" -ge "$today" ]; then
-    SKIP=1
-    echo "今天 $(TZ=Asia/Taipei date -d "@$last" +%H:%M) 已經完整更新過，這次跳過。"
-    exit 0
-  fi
 fi
 
 say ""
@@ -120,7 +105,7 @@ say "── 抓各地區價格並產生資料 ──"
 $FETCH_CMD 2>&1 | tee -a "$LOG"
 if [ "${PIPESTATUS[0]}" -ne 0 ]; then exit 1; fi
 
-# 有用進階參數的是臨時的小更新，不算今天的完整更新
+# 有用進階參數的是臨時的小更新，不算這個時段的完整更新
 if [ -z "${ARGS:-}" ]; then echo "$now" > state/last-full.txt; fi
 
 say ""
