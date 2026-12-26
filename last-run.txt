@@ -1,0 +1,239 @@
+開始：2026-12-26T13:31:36Z　event=workflow_dispatch　mode=auto　full_scan=　run=51954767697　sha=625d1601f267608c1b4a56e7249c389b8ac41442
+
+── 取回上次的狀態 ──
+已取回（56 個檔）
+
+── 自我檢查 ──
+  duration_ms: 1.301602
+  type: 'test'
+  ...
+1..33
+# tests 33
+# suites 0
+# pass 33
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5873.891416
+
+── 抓各地區價格並產生資料 ──
+歐洲清單：19982 款
+GB：19733 筆價格
+HK：有效商品 11495 個
+US：有效商品 21666 個
+JP：有效商品 17049 個
+TW：4642 筆價格（這次查了 230/230 批）
+HK：10965 筆價格（這次查了 302/302 批）
+JP：16314 筆價格（這次查了 413/413 批）
+US：20518 筆價格（這次查了 506/506 批）
+CA：20219 筆價格（這次查了 265/265 批）
+MX：20157 筆價格（這次查了 265/265 批）
+BR：16550 筆價格（這次查了 265/265 批）
+AR：14964 筆價格（這次查了 265/265 批）
+CL：15060 筆價格（這次查了 265/265 批）
+CO：15071 筆價格（這次查了 265/265 批）
+PE：15146 筆價格（這次查了 265/265 批）
+GB：19733 筆價格（這次查了 400/400 批）
+DE：19695 筆價格（這次查了 248/248 批）
+PL：19715 筆價格（這次查了 248/248 批）
+CZ：19715 筆價格（這次查了 248/248 批）
+SE：19585 筆價格（這次查了 248/248 批）
+NO：19711 筆價格（這次查了 248/248 批）
+DK：19714 筆價格（這次查了 248/248 批）
+CH：19710 筆價格（這次查了 248/248 批）
+ZA：19697 筆價格（這次查了 248/248 批）
+AU：19624 筆價格（這次查了 248/248 批）
+NZ：17655 筆價格（這次查了 248/248 批）
+派對遊戲：1690 款；特價中 TW 80、HK 202、US 673、GB 687
+還沒有縮圖的特價項目：GB 1、DE 1、PL 1、CZ 1、SE 1、NO 1、DK 1、CH 1、ZA 1、AU 1、NZ 1、US 2、CA 2、MX 1、BR 2、AR 1、CL 2、CO 2、PE 2
+詳細資料：25306 款（港台官方頁面 7178 款、日本商店 4777 款）
+廠商：3180 家
+
+更新時間：2026-12-26T13:31:44.341Z
+可比價的遊戲：32681 款（其中 16143 款有跨區配對）
+
+| 地區 | 特價中 | 狀態 |
+|---|---:|---|
+| 臺灣 TW | 1551 | 正常 |
+| 香港 HK | 3371 | 正常 |
+| 日本 JP | 6386 | 正常 |
+| 美國 US | 7738 | 正常 |
+| 加拿大 CA | 7635 | 正常 |
+| 墨西哥 MX | 7439 | 正常 |
+| 巴西 BR | 6114 | 正常 |
+| 阿根廷 AR | 3688 | 正常 |
+| 智利 CL | 5435 | 正常 |
+| 哥倫比亞 CO | 5430 | 正常 |
+| 秘魯 PE | 5458 | 正常 |
+| 英國 GB | 7391 | 正常 |
+| 歐元區 DE | 7402 | 正常 |
+| 波蘭 PL | 7395 | 正常 |
+| 捷克 CZ | 7396 | 正常 |
+| 瑞典 SE | 7344 | 正常 |
+| 挪威 NO | 7393 | 正常 |
+| 丹麥 DK | 7396 | 正常 |
+| 瑞士 CH | 7392 | 正常 |
+| 南非 ZA | 7375 | 正常 |
+| 澳洲 AU | 7288 | 正常 |
+| 紐西蘭 NZ | 6482 | 正常 |
+
+資料來源狀態：
+```
+{
+ "rates": {
+  "ok": true,
+  "from": "cdn.jsdelivr.net"
+ },
+ "eu": {
+  "ok": true,
+  "n": 19982
+ },
+ "hkSite": {
+  "ok": true,
+  "n": 66,
+  "legacy": 0
+ },
+ "ids-hk": {
+  "ok": true,
+  "n": 11495,
+  "full": false,
+  "done": true
+ },
+ "ids-us": {
+  "ok": true,
+  "n": 21666,
+  "full": false,
+  "done": true
+ },
+ "ids-jp": {
+  "ok": true,
+  "n": 17049,
+  "full": false,
+  "done": true
+ },
+ "jp": {
+  "ok": true,
+  "pages": 60,
+  "known": 16344,
+  "missing": 17,
+  "looked": 0
+ },
+ "us": {
+  "ok": true,
+  "resolved": 1713,
+  "known": 13021,
+  "missing": 32,
+  "looked": 7
+ },
+ "jpDetail": {
+  "known": 4777,
+  "looked": 0,
+  "pending": 1614
+ },
+ "hk": {
+  "ok": true,
+  "known": 8490,
+  "missing": 7,
+  "looked": 0,
+  "detail": 7178,
+  "noDetail": 0,
+  "reread": 0
+ }
+}
+```
+
+各網站連線次數：
+```
+{
+ "cdn.jsdelivr.net": {
+  "ok": 1,
+  "fail": 0,
+  "retry": 0,
+  "blocks": 0,
+  "codes": {
+   "200": 1
+  }
+ },
+ "searching.nintendo-europe.com": {
+  "ok": 21,
+  "fail": 0,
+  "retry": 0,
+  "blocks": 0,
+  "codes": {
+   "200": 21
+  }
+ },
+ "www.nintendo.com": {
+  "ok": 5453,
+  "fail": 0,
+  "retry": 0,
+  "blocks": 0,
+  "codes": {
+   "200": 8,
+   "301": 1815,
+   "308": 3630
+  }
+ },
+ "api.ec.nintendo.com": {
+  "ok": 6186,
+  "fail": 0,
+  "retry": 0,
+  "blocks": 0,
+  "codes": {
+   "200": 6186
+  }
+ },
+ "store-jp.nintendo.com": {
+  "ok": 77,
+  "fail": 0,
+  "retry": 0,
+  "blocks": 0,
+  "codes": {
+   "200": 77
+  }
+ },
+ "ec.nintendo.com": {
+  "ok": 1815,
+  "fail": 0,
+  "retry": 0,
+  "blocks": 0,
+  "codes": {
+   "307": 1815
+  }
+ }
+}
+```
+
+── 存回狀態 ──
+已存回
+
+── 抽查縮圖 ──
+各地區特價共 140499 筆，其中沒有圖的 25 筆
+  AR：特價 3688 款，沒有圖的 1 款（例：Warhammer 40 000 Boltgun）
+  AU：特價 7288 款，沒有圖的 1 款（例：Psychiatric Prison Romance: Serial Killer Anime Girls Dating Sim）
+  BR：特價 6114 款，沒有圖的 2 款（例：Warhammer 40 000 Boltgun、Demon Turf）
+  CA：特價 7635 款，沒有圖的 2 款（例：Warhammer 40 000 Boltgun、Demon Turf）
+  CH：特價 7392 款，沒有圖的 1 款（例：Psychiatric Prison Romance: Serial Killer Anime Girls Dating Sim）
+  CL：特價 5435 款，沒有圖的 2 款（例：Warhammer 40 000 Boltgun、Demon Turf）
+  CO：特價 5430 款，沒有圖的 2 款（例：Warhammer 40 000 Boltgun、Demon Turf）
+  CZ：特價 7396 款，沒有圖的 1 款（例：Psychiatric Prison Romance: Serial Killer Anime Girls Dating Sim）
+  DE：特價 7402 款，沒有圖的 1 款（例：Psychiatric Prison Romance: Serial Killer Anime Girls Dating Sim）
+  DK：特價 7396 款，沒有圖的 1 款（例：Psychiatric Prison Romance: Serial Killer Anime Girls Dating Sim）
+  GB：特價 7391 款，沒有圖的 1 款（例：Psychiatric Prison Romance: Serial Killer Anime Girls Dating Sim）
+  MX：特價 7439 款，沒有圖的 1 款（例：Warhammer 40 000 Boltgun）
+  NO：特價 7393 款，沒有圖的 1 款（例：Psychiatric Prison Romance: Serial Killer Anime Girls Dating Sim）
+  NZ：特價 6482 款，沒有圖的 1 款（例：Psychiatric Prison Romance: Serial Killer Anime Girls Dating Sim）
+  PE：特價 5458 款，沒有圖的 2 款（例：Warhammer 40 000 Boltgun、Demon Turf）
+  PL：特價 7395 款，沒有圖的 1 款（例：Psychiatric Prison Romance: Serial Killer Anime Girls Dating Sim）
+  SE：特價 7344 款，沒有圖的 1 款（例：Psychiatric Prison Romance: Serial Killer Anime Girls Dating Sim）
+  US：特價 7738 款，沒有圖的 2 款（例：Warhammer 40 000 Boltgun、Demon Turf）
+  ZA：特價 7375 款，沒有圖的 1 款（例：Psychiatric Prison Romance: Serial Killer Anime Girls Dating Sim）
+日本商店：7409 張，抽 80 張，80 張正常，平均 21 KB
+歐洲官網：5689 張，抽 80 張，80 張正常，平均 81 KB
+美國圖片主機：335 張，抽 80 張，80 張正常，平均 10 KB
+歐洲圖片主機：393 張，抽 80 張，80 張正常，平均 13 KB
+eShop 圖片主機：1152 張，抽 80 張，80 張正常，平均 147 KB
+抽查的縮圖都正常
+資料已備妥，接著發布網站。
+結束：exit 0　2026-12-26T14:37:17Z
