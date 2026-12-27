@@ -560,7 +560,11 @@ test('日本的商品頁一次讀不完時：先讀特價中的，再讀跟別�
   const go = (day, max) => run({ http: fastHttp(world), ...dirs, aliases, now: new Date(now.getTime() + day * 86400000), log: () => {}, env: { ...ENV, JP_DETAIL_LOOKUPS: String(max) } });
   await go(0, 0); // 先把各區的名稱認齊
   assert.equal(Object.keys(await readJson(file)).length, 0);
-  const m1 = await go(1, onSale.length + alone.length);
+  // 關注排行裡還對不起來的最先讀：網站一打開看到的就是排行
+  await fs.writeFile(path.join(dirs.stateDir, 'rank.json'), JSON.stringify({ days: { '2026-12-25': { jp: [guy.ids.jp] } } }));
+  await run({ http: fastHttp(world), ...dirs, aliases, now: new Date(now.getTime() + 86400000), log: () => {}, env: { ...ENV, JP_DETAIL_LOOKUPS: '1', RANK_JP_PAGES: '0' } });
+  assert.deepEqual(Object.keys(await readJson(file)).map(Number), [guy.ids.jp]);
+  const m1 = await go(1, onSale.length + alone.length - 1);
   const first = await readJson(file);
   assert.deepEqual(Object.keys(first).map(Number).sort((a, b) => a - b), [...onSale, ...alone].map((g) => g.ids.jp).sort((a, b) => a - b), '特價中的，和跟別區對不起來的');
   const left = jpGames.length - onSale.length - alone.length;

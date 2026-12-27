@@ -609,9 +609,10 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     const max = jp.blocked ? 0 : lim('JP_DETAIL_LOOKUPS');
     let todo = famIds('jp').filter((o) => names.jp[o] && priced('jp', o) && (!jpDetail[o] || jpDetail[o].pv !== JP_PARSER));
     if (max && todo.length > max) {
-      // 一次讀不完時的順序：特價中還沒有詳細資料的 → 跟別區還對不起來的（特價中的先）→ 其餘
+      // 一次讀不完時的順序：關注排行裡跟別區對不起來的 → 特價中還沒有詳細資料的 → 其他對不起來的（特價中的先）→ 其餘
+      const ranked = new Set(Object.values(rankLog.days || {}).flatMap((d) => d.jp || []));
       const alone = new Set(buildGroups(matchable(), aliases).filter((g) => g.recs.jp && Object.keys(g.recs).length === 1).map((g) => g.recs.jp.off));
-      const turn = (o) => (saleOffs.jp.has(o) && !jpDetail[o] ? 0 : (alone.has(o) ? 1 : 3) + (saleOffs.jp.has(o) ? 0 : 1));
+      const turn = (o) => (alone.has(o) && ranked.has(o) ? 0 : saleOffs.jp.has(o) && !jpDetail[o] ? 1 : (alone.has(o) ? 2 : 4) + (saleOffs.jp.has(o) ? 0 : 1));
       todo = todo.map((o) => [turn(o), o]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
     }
     const cand = todo.slice(0, max);
