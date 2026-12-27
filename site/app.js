@@ -474,6 +474,10 @@
   let saleDom = null;
   let observer = null;
 
+  // 「說明」分頁只有管理員看得到，所以這句也放在特價頁最下面
+  const UNOFFICIAL = '這是個人使用的非官方工具，與任天堂無關，價格一律以商店實際顯示為準。';
+  const footNote = () => h('p', { class: 'foot-note', text: UNOFFICIAL });
+
   function renderSale() {
     if (boardOn()) return renderBoard();
     const view = $('#view');
@@ -502,7 +506,7 @@
     const list = h('ul', { class: 'list' });
     const sentinel = h('div', { class: 'sentinel' });
     saleDom = { regions, count, list, sentinel, extra, sig: '' };
-    view.replaceChildren(switcher(), regions, filters, count, list, sentinel);
+    view.replaceChildren(switcher(), regions, filters, count, list, sentinel, footNote());
     if (observer) observer.disconnect();
     observer = 'IntersectionObserver' in window ? new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) growList(); }, { rootMargin: '600px' }) : null;
     if (observer) observer.observe(sentinel);
@@ -615,7 +619,7 @@
     $('#view').replaceChildren(switcher(), h('div', { class: 'filters' },
       seg('列哪些遊戲', 'scope', [['sale', '特價中'], ['all', '全部遊戲']]),
       !siteOn('adult') ? null : h('button', { type: 'button', class: 'toggle', title: '依遊戲名稱裡的字眼與站長的標記判斷，可能有漏網或誤判', 'aria-pressed': String(S.hideAdult), onclick: (ev) => { S.hideAdult = !S.hideAdult; store.set('hideAdult', S.hideAdult); ev.currentTarget.setAttribute('aria-pressed', String(S.hideAdult)); paintBoard(); } }, '隱藏成人向')),
-      boardDom.count, boardDom.list, boardDom.note);
+      boardDom.count, boardDom.list, boardDom.note, footNote());
     paintBoard();
   }
   async function paintBoard() {
@@ -1125,7 +1129,7 @@
       (on ? input : addBtn).focus();
     };
     const box = h('section', { class: 'gsec ptag-box' }, h('h3', null, '玩家標籤'), chips, addBtn, form, say,
-      h('p', { class: 'ptag-hint', text: T.demo ? `這是預覽，標籤是範例，不會存下來。正式版的標籤所有人都看得到。` : `所有人都看得到，不會顯示是誰留的。最多 ${MAX_CHARS} 個字、一款遊戲最多留 ${MAX_MINE} 個；點別人的標籤可以加一票，點自己的可以收回。` }));
+      h('p', { class: 'ptag-hint', text: T.demo ? `這是預覽，標籤是範例，不會存下來。正式版的標籤所有人都看得到。` : `所有人都看得到，不會顯示是誰留的，請不要寫姓名、電話。最多 ${MAX_CHARS} 個字、一款遊戲最多留 ${MAX_MINE} 個；點別人的標籤可以加一票，點自己的可以收回。` }));
     chips.replaceChildren(h('li', { class: 'muted', text: '正在讀取標籤…' }));
     T.list(codes).then(draw).catch((e) => {
       chips.replaceChildren(h('li', { class: 'muted', text: e && e.kind === 'quota' ? TAG_ERR.quota() : '讀不到標籤，請檢查網路後再試一次。' }));
@@ -1737,7 +1741,7 @@
     const warn = [...((m.status && m.status.notes) || []), ...((m.status && m.status.warnings) || [])];
     $('#view').replaceChildren(h('div', { class: 'prose' },
       h('section', null, h('h2', null, '這是什麼'),
-        h('p', null, '查看任天堂 eShop 各地區的特價，並把同一款遊戲在不同地區的價格換算成新台幣比一比。這是個人使用的非官方工具，與任天堂無關，價格一律以商店實際顯示為準。')),
+        h('p', null, '查看任天堂 eShop 各地區的特價，並把同一款遊戲在不同地區的價格換算成新台幣比一比。' + UNOFFICIAL)),
       h('section', null, h('h2', null, '怎麼用'),
         h('ul', null,
           !m.rank ? null : h('li', null, '「關注排行」：打開網站就會先看到，列出最近 30 天人氣最高的前 50 名，並標出名次升降。名次依日本、美國任天堂商店的人氣順序計算，每天更新；只要有任何一個地區在特價就會列出來，也可以改看全部遊戲。'),
