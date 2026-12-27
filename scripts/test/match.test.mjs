@@ -32,6 +32,9 @@ test('同一個識別碼有好幾種商品（一般版、豪華版、另一台�
     ['eu', 30780, 'A-Train: All Aboard! Tourism', 1, [], 'b1'], ['hk', 30778, 'A列車：開始吧 觀光開發計畫', 1, [], 'b1'], ['hk', 104150, 'A列車：開始吧 觀光開發計畫 Nintendo Switch 2 Edition', 2, [], 'b1'],
     ['eu', 97435, 'SPLIT FICTION', 2, [], 'c1'], ['hk', 97012, '《雙影奇境》- 好友通行證', 2, [], 'c1'], ['hk', 97437, '雙影奇境', 2, [], 'c1'],
     ['eu', 47209, 'Circa Infinity Ultimate Edition', 1, [], 'd1'], ['hk', 47206, '環無窮大 終極版', 1, [], 'd1'],
+    // 三款合在一起賣的，用的是第一款的識別碼
+    ['hk', 15950, '蘿樂娜的鍊金工房 ～亞蘭德之鍊金術士～ DX', 1, [], 'f1'], ['jp', 12026, 'ロロナのアトリエ ～アーランドの錬金術士～ DX', 1, [], 'f1'], ['jp', 12905, 'アトリエ ～アーランドの錬金術士１・２・３～ DX', 1, [], 'f1'],
+    ['hk', 26353, '愛夏的鍊金工房 ～黃昏大地之鍊金術士～ DX', 1, [], 'g1'], ['jp', 21543, 'アーシャのアトリエ ～黄昏の大地の錬金術士～ DX', 1, [], 'g1'], ['jp', 25791, 'アトリエ ～黄昏の錬金術士 トリロジー～ DX', 1, [], 'g1'],
     // 日本的清單把 Switch 2 Edition 標成 Switch，而且後面還接著附的內容
     ['eu', 68689, 'Super Mario Bros. Wonder', 1, [], 'e1'], ['eu', 115568, 'Super Mario Bros. Wonder – Nintendo Switch 2 Edition + Meetup in Bellabel Park', 2, [], 'e1'],
     ['jp', 115566, 'スーパーマリオブラザーズ ワンダー Nintendo Switch 2 Edition + みんなでリンリンパーク', 1, [], 'e1'],
@@ -43,6 +46,7 @@ test('同一個識別碼有好幾種商品（一般版、豪華版、另一台�
   assert.ok(same('eu30780', 'hk30778') && same('hk104150'), 'Switch 2 版自己一組');
   assert.ok(same('eu97435', 'hk97437') && same('hk97012'), '版本字看不出來的，選編號最近的');
   assert.ok(same('eu47209', 'hk47206'), '兩邊都只有一種時，版本的寫法不一樣沒關係');
+  assert.ok(same('hk15950', 'jp12026') && same('jp12905') && same('hk26353', 'jp21543') && same('jp25791'), '單款對單款，不對三款合輯');
 });
 
 test('「I & II」拿掉 & 之後不能當成「III」', () => {
@@ -77,8 +81,9 @@ test('並排的中日文是副標題、版本或別的遊戲時，不湊在一�
     ['us', 4000, 'BLAZBLUE CROSS TAG BATTLE'], ['jp', 10703, 'BLAZBLUE CROSS TAG BATTLE 特別体験版'],
     ['us', 34000, 'NINJA GAIDEN: Master Collection'], ['hk', 34647, 'NINJA GAIDEN: Master Collection 數位豪華版'],
     ['us', 9000, 'Yooka-Laylee'], ['us', 28000, 'Yooka-Laylee and the Impossible Lair'], ['jp', 28338, 'Yooka-Layleeとインポッシブル迷宮'],
+    ['eu', 94559, 'God Wars'], ['hk', 12582, 'GOD WARS THE COMPLETE LEGEND'], ['jp', 7551, 'GOD WARS 日本神話大戦'], // 同名的另一款；副標題裡的 COMPLETE 不是「完全版」
   ]);
-  for (const id of ['jp120436', 'jp1501', 'hk25524', 'jp132257', 'jp10703', 'hk34647', 'jp28338']) assert.ok(same(id), id + ' 要自己一組');
+  for (const id of ['jp120436', 'jp1501', 'hk25524', 'jp132257', 'jp10703', 'hk34647', 'jp28338', 'jp7551']) assert.ok(same(id), id + ' 要自己一組');
 });
 
 test('同一個英文名有好幾個候選時，選最有把握的', () => {

@@ -167,7 +167,8 @@ export function buildGroups(recsByFam, aliases, report = null) {
         for (const y of list.slice(i + 1)) {
           const alike = sameSet(kind(x.rec), kind(y.rec));
           if (!single && !alike) continue; // 一般版和豪華版是同一個識別碼、不同的商品
-          pairs.push({ a: x.g, b: y.g, score: alike ? 2 : 1, gap: Math.abs(x.rec.off - y.rec.off), rec: y.rec, by: x.rec });
+          const pack = [x, y].map(({ rec }) => numbersOf(rec.name) + FLAVORS.trilogy.test(rec.name)); // 三款合輯用的是第一款的識別碼，單款要優先對到單款
+          pairs.push({ a: x.g, b: y.g, score: (alike ? 2 : 1) + (pack[0] === pack[1] ? 0.5 : 0), gap: Math.abs(x.rec.off - y.rec.off), rec: y.rec, by: x.rec });
         }
       });
     }
@@ -189,7 +190,7 @@ export function buildGroups(recsByFam, aliases, report = null) {
   // ── 第三步：中日文名稱旁邊並排的英文名，跟別區的英文名一模一樣 ──
   {
     const titles = [...byKey.keys()].filter((k) => k.startsWith('t:') && !k.endsWith(SUFFIX)).map((k) => k.slice(2)).sort();
-    // 有沒有「同樣開頭、後面再接別的字」的英文名。只多了數字（續作）或版本的不算：那種的，中日文名稱也會寫出來
+    // 有沒有「同樣開頭、後面再接別的字」的英文名。只多了數字（續作）或以版本結尾的不算：那種的，中日文名稱也會寫出來
     const longer = (k) => {
       let lo = 0;
       for (let hi = titles.length; lo < hi; ) {
@@ -199,7 +200,7 @@ export function buildGroups(recsByFam, aliases, report = null) {
       }
       for (; lo < titles.length && titles[lo].startsWith(k); lo++) {
         const more = titles[lo].slice(k.length);
-        if (/^(?!ii|iv|vi|ix|xi)[a-z]{3}/.test(more) && !/bundle|edition|deluxe|pack|demo|dlc|collection|ultimate|complete|premium|remaster/.test(more)) return true;
+        if (/^(?!ii|iv|vi|ix|xi)[a-z]{3}/.test(more) && !/(bundle|edition|deluxe|pack|demo|dlc|collection|ultimate|complete|premium|remaster|remastered)$/.test(more)) return true;
       }
       return false;
     };
