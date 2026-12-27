@@ -97,6 +97,7 @@ test('香港商店清單頁解析（依實測到的結構）', () => {
   assert.equal(items[1].off, 121109);
   assert.equal(items[1].name, '雙人成行 (It Takes Two) & More');
   assert.equal(decodeEntities('A &amp; B &#x4e2d;&#25991;'), 'A & B 中文');
+  assert.equal(decodeEntities('寶可夢&ensp;劍'), '寶可夢 劍');
 });
 
 test('日本商店清單頁解析：資料區塊與備援', () => {
@@ -591,6 +592,20 @@ test('日本的商品頁一次讀不完時：先讀特價中的，再讀跟別�
   const m5 = await run({ http: { ...http, get: (url, o) => (url.endsWith('/D' + page) ? { ok: false, status: 404, text: '' } : http.get(url, o)) }, ...dirs, aliases, now: new Date(now.getTime() + 5 * 86400000), log: () => {}, env: ENV });
   assert.equal(m5.status.sources.jpDetail.noId, 0);
   assert.deepEqual((await readJson(file))[gone.ids.jp].L, kept[gone.ids.jp].L);
+});
+
+test('名稱裡留著網頁的符號代碼（「寶可夢&ensp;劍」）時會還原，才顯示得對、也對得到別區', async () => {
+  const now = new Date('2026-12-24T12:00:00Z');
+  const world = createWorld({ now });
+  const dirs = await tmpDirs();
+  await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
+  const file = path.join(dirs.stateDir, 'names-hk.json');
+  const names = await readJson(file);
+  for (const v of Object.values(names)) v[0] = v[0].replace(' ', '&ensp;');
+  assert.ok(Object.values(names).some((v) => v[0].includes('&ensp;')));
+  await fs.writeFile(file, JSON.stringify(names));
+  await run({ http: fastHttp(world), ...dirs, aliases, now: new Date(now.getTime() + 3600000), log: () => {}, env: ENV });
+  assert.deepEqual(Object.values(await readJson(file)).filter((v) => /&\w+;/.test(v[0])), []);
 });
 
 test('容錯：商店網站擋連線時照樣完成，並留下說明', async () => {

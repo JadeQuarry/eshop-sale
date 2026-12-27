@@ -12,7 +12,7 @@ export function decodeEntities(s) {
     .replace(/&apos;|&#039;/g, "'")
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
-    .replace(/&nbsp;/g, ' ')
+    .replace(/&(?:nbsp|ensp|emsp|thinsp);/g, ' ')
     .replace(/&amp;/g, '&');
 }
 const stripTags = (s) => decodeEntities(String(s || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();

@@ -9,9 +9,9 @@ import { createHttp, pool } from './lib/http.mjs';
 import { priceMany, isSale, effPrice, range } from './lib/price.mjs';
 import {
   fetchEuCatalog, parseUsBest, parseJpListing, parseJpProduct, parseHkTitlePage, parseHkSoftwarePage, parseHkLegacy,
-  resolveUsSlug, nameFromSlug, parseUsProduct, getRates,
+  resolveUsSlug, nameFromSlug, parseUsProduct, getRates, decodeEntities,
 } from './lib/sources.mjs';
-import { buildGroups, makeAliasIndex, zhLevel, shardOf, hasHan, norm, splitEdition, imgHash } from './lib/match.mjs';
+import { buildGroups, makeAliasIndex, zhLevel, shardOf, hasHan, norm, splitEdition, platOf, imgHash } from './lib/match.mjs';
 import { mergeInfo, isParty } from './lib/info.mjs';
 import { Makers } from './lib/makers.mjs';
 import { record, boards, dayOf as rankDay } from './lib/rank.mjs';
@@ -147,7 +147,11 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     ids[fam] = { set: new Set(st.ids || []), cursor: st.cursor === undefined ? null : st.cursor, hi: st.hi || 0, ext: st.ext || 0, passDone: st.passDone || '' };
   }
   const names = {};
-  for (const fam of ['us', 'hk', 'jp']) names[fam] = await readJson(S(`names-${fam}.json`), {});
+  const plain = (s) => (/&#?\w+;/.test(s) ? decodeEntities(s).trim() : s); // 有些來源的名稱裡還留著網頁的符號代碼（「寶可夢&ensp;劍」）
+  for (const fam of ['us', 'hk', 'jp']) {
+    names[fam] = await readJson(S(`names-${fam}.json`), {});
+    for (const v of Object.values(names[fam])) v[0] = plain(v[0]);
+  }
   const usMiss = await readJson(S('us-miss.json'), {});
   const usNeed = new Set(await readJson(S('us-need.json'), [])); // 上次列出來卻沒有縮圖的美區遊戲：這次直接讀商品頁補圖
   const hkMiss = await readJson(S('hk-miss.json'), {});
@@ -159,7 +163,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const setName = (fam, it) => {
     const old = names[fam][it.off];
     const zh = it.zh === 1 || it.zh === 0 ? it.zh : old && old[3] !== undefined ? old[3] : -1;
-    names[fam][it.off] = [it.name, it.img || (old && old[1]) || '', it.plat || (old && old[2]) || 1, zh];
+    names[fam][it.off] = [plain(it.name), it.img || (old && old[1]) || '', it.plat || (old && old[2]) || 1, zh];
   };
   if (!meta.since) meta.since = today;
 
@@ -598,7 +602,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         if (!priced(fam, off)) continue;
         const img = v[1] || (fam === 'hk' ? unpackImg(hkLegacyImg[k]) : '') || '';
         const d = (detail[fam] && detail[fam][k]) || {};
-        by[fam].push({ fam, off, name: v[0], img, plat: v[2] || 1, zh: v[3] === undefined ? -1 : v[3], proper: fam !== 'us' || v[5] === 1, aid: d.aid || '', shots: (d.s || []).map(imgHash).filter(Boolean) });
+        by[fam].push({ fam, off, name: v[0], img, plat: platOf({ name: v[0], plat: v[2] }), zh: v[3] === undefined ? -1 : v[3], proper: fam !== 'us' || v[5] === 1, aid: d.aid || '', shots: (d.s || []).map(imgHash).filter(Boolean) });
       }
     }
     return by;

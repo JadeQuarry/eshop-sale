@@ -19,13 +19,13 @@ export function norm(s, { and = true } = {}) {
     .replace(/[^a-z0-9\u3040-\u30ff\u3400-\u9fff]+/g, '');
 }
 
-const ED = /[\s\-–—:：]*nintendo\s*switch\s*[™®]?\s*2\s*edition\s*$/i;
+const ED = /[\s\-–—:：]*nintendo\s*switch\s*[™®]?\s*2\s*[™®]?\s*edition\s*$/i;
 export function splitEdition(name) {
   const s = String(name || '');
   return ED.test(s) ? { base: s.replace(ED, '').trim(), ed: true } : { base: s.trim(), ed: false };
 }
-// 哪一台主機的。日本的清單會把「Nintendo Switch 2 Edition」標成 Switch，所以也看名稱
-const platOf = (rec) => (rec.plat === 2 || splitEdition(rec.name).ed ? 2 : 1);
+// 哪一台主機的。日本的清單會把「Nintendo Switch 2 Edition」標成 Switch，所以也看名稱（後面可能還接著「＋ 附的內容」）
+export const platOf = (rec) => (rec.plat === 2 || /nintendo\s*switch\s*[™®]?\s*2\s*[™®]?\s*edition/i.test(rec.name) ? 2 : 1);
 
 // 取出中日文商品名裡的「英文原名」：整個名稱都是英文，或括號內附的英文名
 export function latinTitle(name) {
@@ -108,6 +108,7 @@ export function keysOf(rec, aliasIdx) {
   if (latin) {
     push(norm(latin));
     if (!/\b[IVX]+\s*&\s*[IVX]+\b/.test(latin)) push(norm(latin, { and: false })); // 「I & II」拿掉 & 會變成「III」
+    if (latin.includes('+')) push(norm(latin.replace(/\+/g, ' plus '))); // 美國的名稱是從網址來的，+ 會寫成 Plus
   }
   // 3) 封面圖指紋相同 → 同一款
   const h = imgHash(rec.img);
@@ -242,6 +243,7 @@ export function buildGroups(recsByFam, aliases, report = null) {
       const { base } = splitEdition(rec.name);
       const sound = kanaSound(base).length;
       if (sound < 3) continue;
+      const kanji = (base.match(/[\u3400-\u9fff々]/g) || []).length > (base.match(/[\u3040-\u30ff]/g) || []).length; // 漢字比假名多：唸法只看得到一小部分
       for (let d = -10; d <= 10; d++) {
         const far = Math.abs(d) > 2; // 編號差遠一點的，要唸法幾乎一樣、而且夠長
         if (far && sound < 6) continue;
@@ -249,7 +251,7 @@ export function buildGroups(recsByFam, aliases, report = null) {
           const en = latinTitle(splitEdition(r.name).base);
           if (!fits(c, g) || numbersOf(en) !== numbersOf(base) || !sameSet(flavorsOf(en), flavorsOf(base))) continue;
           const score = soundsLike(en, base);
-          if (score >= (far ? 0.95 : 0.8)) pairs.push({ a: c, b: g, gap: Math.abs(d), score, rec, by: r });
+          if (score >= (far || kanji ? 0.95 : 0.8)) pairs.push({ a: c, b: g, gap: Math.abs(d), score, rec, by: r });
         }
       }
     }

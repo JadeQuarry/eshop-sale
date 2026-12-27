@@ -32,7 +32,13 @@ test('同一個識別碼有好幾種商品（一般版、豪華版、另一台�
     ['eu', 30780, 'A-Train: All Aboard! Tourism', 1, [], 'b1'], ['hk', 30778, 'A列車：開始吧 觀光開發計畫', 1, [], 'b1'], ['hk', 104150, 'A列車：開始吧 觀光開發計畫 Nintendo Switch 2 Edition', 2, [], 'b1'],
     ['eu', 97435, 'SPLIT FICTION', 2, [], 'c1'], ['hk', 97012, '《雙影奇境》- 好友通行證', 2, [], 'c1'], ['hk', 97437, '雙影奇境', 2, [], 'c1'],
     ['eu', 47209, 'Circa Infinity Ultimate Edition', 1, [], 'd1'], ['hk', 47206, '環無窮大 終極版', 1, [], 'd1'],
+    // 日本的清單把 Switch 2 Edition 標成 Switch，而且後面還接著附的內容
+    ['eu', 68689, 'Super Mario Bros. Wonder', 1, [], 'e1'], ['eu', 115568, 'Super Mario Bros. Wonder – Nintendo Switch 2 Edition + Meetup in Bellabel Park', 2, [], 'e1'],
+    ['jp', 115566, 'スーパーマリオブラザーズ ワンダー Nintendo Switch 2 Edition + みんなでリンリンパーク', 1, [], 'e1'],
   ]);
+  assert.ok(same('eu115568', 'jp115566') && same('eu68689'), 'Switch 2 Edition 後面接著別的字也認得出來');
+  const rdr = make([['eu', 112775, 'Red Dead Redemption: Nintendo Switch 2™ Edition', 2], ['us', 112715, 'Red Dead Redemption Nintendo Switch 2 Edition', 2]]);
+  assert.ok(rdr('eu112775', 'us112715'), '™ 寫在 2 後面也是同一種寫法');
   assert.ok(same('eu62316', 'hk62313') && same('hk74451'), '一般版對一般版');
   assert.ok(same('eu30780', 'hk30778') && same('hk104150'), 'Switch 2 版自己一組');
   assert.ok(same('eu97435', 'hk97437') && same('hk97012'), '版本字看不出來的，選編號最近的');
@@ -40,9 +46,10 @@ test('同一個識別碼有好幾種商品（一般版、豪華版、另一台�
 });
 
 test('「I & II」拿掉 & 之後不能當成「III」', () => {
-  const same = make([['eu', 101279, 'Alphadia III'], ['hk', 70074, 'Alphadia I & II'], ['eu', 500, 'Rock & Roll'], ['hk', 503, 'Rock Roll']]);
+  const same = make([['eu', 101279, 'Alphadia III'], ['hk', 70074, 'Alphadia I & II'], ['eu', 500, 'Rock & Roll'], ['hk', 503, 'Rock Roll'], ['eu', 14375, 'Jamestown+'], ['us', 14376, 'Jamestown Plus']]);
   assert.ok(same('eu101279') && same('hk70074'));
   assert.ok(same('eu500', 'hk503'), '一般的 & 有寫沒寫都算一樣');
+  assert.ok(same('eu14375', 'us14376'), '美國的名稱是從網址來的，+ 會寫成 Plus');
 });
 
 test('中日文旁邊並排英文名的，跟別區合成同一款；兩種主機的版本各自一組', () => {
@@ -88,7 +95,7 @@ test('同一個英文名有好幾個候選時，選最有把握的', () => {
 test('整個都是日文的名稱：唸法像、編號又緊鄰才合', () => {
   const same = make([
     ['us', 102602, 'Monster Hunter Wilds', 2], ['hk', 102605, 'Monster Hunter Wilds', 2], ['jp', 102604, 'モンスターハンターワイルズ', 2],
-    ['us', 20726, 'Superhot'], ['jp', 20723, '忍スピリッツS 真田獣勇士伝'],
+    ['us', 20726, 'Superhot'], ['eu', 20724, 'SUPERHOT'], ['jp', 20723, '忍スピリッツS 真田獣勇士伝'],
     ['us', 500, 'Dunk Trickster'], ['jp', 509, 'ダンクトリックスターツー'],
     ['us', 700, 'Fruit Ninja'], ['jp', 90000, 'フルーツニンジャ'],
     ['us', 800, 'Dragon Hills 2'], ['jp', 801, 'ドラゴンヒルズ'],
