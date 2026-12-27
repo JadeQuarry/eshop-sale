@@ -6,12 +6,14 @@ import { fetchEuCatalog } from '../lib/sources.mjs';
 
 const http = createHttp({ userAgent: USER_AGENT, hosts: HOST_LIMITS, log: console.log });
 
-// 日本的商品頁有沒有軟體識別碼（霍格華茲的傳承：港台是哪一個，日本頁面裡找不找得到）
-for (const url of [URLS.jpItem('70010000062278'), 'https://ec.nintendo.com/JP/ja/titles/70010000062278']) {
-  const r = await http.get(url);
-  const ids = [...new Set((r.text || '').match(/01[0-9a-f]{14}(?![0-9a-f])/gi) || [])];
-  console.log(`${url}：HTTP ${r.status}，${(r.text || '').length} 字，像識別碼的 ${ids.length} 個 ${ids.slice(0, 5).join(' ')}`);
-  for (const id of ids.slice(0, 3)) { const i = r.text.indexOf(id); console.log('  …' + r.text.slice(Math.max(0, i - 90), i + 40).replace(/\s+/g, ' ')); }
+// 日本的清單頁有沒有軟體識別碼
+{
+  const r = await http.get(URLS.jpList(1, false));
+  const m = r.text.match(/<script[^>]*id=["']mobify-data["'][^>]*>([\s\S]*?)<\/script>/);
+  const qs = m ? JSON.parse(m[1]).__PRELOADED_STATE__.__reactQuery.queries : [];
+  const list = qs.map((q) => q.state && q.state.data && q.state.data.resultProducts).find(Array.isArray) || [];
+  console.log(`日本清單頁：HTTP ${r.status}，${r.text.length} 字，${list.length} 款，像識別碼的 ${new Set(r.text.match(/01[0-9a-f]{14}(?![0-9a-f])/gi) || []).size} 個`);
+  if (list[0]) console.log('一款的欄位：' + JSON.stringify(list[0]).slice(0, 1800));
 }
 
 const eu = await fetchEuCatalog(http, console.log);
