@@ -8,12 +8,13 @@ import { BASE, COUNTRIES, FAMILY_REF, FAMILIES, countriesOf, URLS, HOST_LIMITS, 
 import { createHttp, pool } from './lib/http.mjs';
 import { priceMany, isSale, effPrice, range } from './lib/price.mjs';
 import {
-  fetchEuCatalog, parseJpListing, parseJpProduct, parseHkTitlePage, parseHkSoftwarePage, parseHkLegacy,
+  fetchEuCatalog, parseUsBest, parseJpListing, parseJpProduct, parseHkTitlePage, parseHkSoftwarePage, parseHkLegacy,
   resolveUsSlug, nameFromSlug, parseUsProduct, getRates,
 } from './lib/sources.mjs';
 import { buildGroups, makeAliasIndex, zhLevel, shardOf, hasHan, norm, splitEdition } from './lib/match.mjs';
 import { mergeInfo, isParty } from './lib/info.mjs';
 import { Makers } from './lib/makers.mjs';
+import { record, boards, dayOf as rankDay } from './lib/rank.mjs';
 
 // 香港官方商品頁讀法的版本：有改動（例如開始記分級）就加一，舊版讀回來不完整的會重讀一次
 const HK_PARSER = 2;
@@ -234,6 +235,25 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     jp.status = r.status;
     jp.listed = !r.blocked;
     if (!r.blocked) meta.jpSaleDay = dayNum;
+  }
+
+  // 3c. 關注排行：記下日本商店的人氣順、美國商店的暢銷榜今天的名次
+  const rankLog = await readJson(S('rank.json'), {});
+  {
+    const top = [];
+    if (!jp.blocked && lim('RANK_JP_PAGES') > 0) {
+      const r = await crawlPages(jpPage(false), lim('RANK_JP_PAGES'), (items) => {
+        keepJp(items);
+        top.push(...items.map((x) => x.off));
+      });
+      jp.pages += r.pages;
+    }
+    const res = await http.get(URLS.usBest);
+    const us = res.ok ? parseUsBest(res.text) : [];
+    if (!top.length) log('⚠ 日本商店的人氣順這次沒讀到，關注排行先沿用前幾天的');
+    if (!us.length) log(`⚠ 美國商店的暢銷榜這次沒讀到（HTTP ${res.status}），關注排行先沿用前幾天的`);
+    record(rankLog, rankDay(now), { jp: top, us });
+    status.sources.rank = { ok: top.length > 0 && us.length > 0, jp: top.length, us: us.length, days: Object.keys(rankLog.days || {}).length };
   }
 
   // ── 4. 價格 ──
@@ -651,6 +671,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const partySale = {};
   const curOf = Object.fromEntries(COUNTRIES.map((c) => [c.cc, c.cur]));
   let linkedGroups = 0;
+  const rankKey = new Map(); // 關注排行：地區＋商品編號 → 遊戲代碼
   for (const g of groups) {
     const table = {};
     const starts = {};
@@ -680,6 +701,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     const plat = FAMILIES.some((f) => R[f] && R[f].plat === 2) ? 2 : 1;
     const zAny = Math.min(...FAMILIES.filter((f) => R[f]).map((f) => zhLevel(g, f) || 9));
     const entry = (cmp[shardOf(g.key, N)][g.key] = { n: [zhName, enName, jaName], i: packImg(img), p: plat, z: zAny === 9 ? 0 : zAny, c: table });
+    for (const fam of ['jp', 'us']) if (g.recs[fam]) rankKey.set(fam + g.recs[fam].off, g.key);
     let party = 0; // 官方類型有「派對」的遊戲
     // 詳細資料：港台官方頁面（中文）為主，歐洲官方清單補充
     {
@@ -756,6 +778,19 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   status.info = { games: infoCount, hk: Object.keys(hkDetail).length, jp: Object.keys(jpDetail).length };
   log(`詳細資料：${infoCount} 款（港台官方頁面 ${Object.keys(hkDetail).length} 款、日本商店 ${Object.keys(jpDetail).length} 款）`);
   await writeJson(path.join(outDir, 'search.json'), search);
+  // 關注排行：名次之外，附上要顯示的遊戲資料（特價中的，加上每種排行的前 120 名），網頁就不用再一款一款讀
+  const rank = boards(rankLog, (src, off) => rankKey.get(src + off));
+  if (rank) {
+    const entryOf = (key) => cmp[shardOf(key, N)][key];
+    const lists = ['d', 'w', 'm'].flatMap((k) => [rank[k].now, rank[k].prev || []]);
+    const keep = new Set(lists.flatMap((l) => l.slice(0, 120)));
+    for (const key of lists.flat()) if (Object.values(entryOf(key).c).some((p) => p[2] > 0)) keep.add(key);
+    const G = {};
+    for (const key of keep) G[key] = { ...entryOf(key), c: Object.fromEntries(Object.entries(entryOf(key).c).map(([cc, p]) => [cc, p.slice(0, 4)])) };
+    for (const k of ['d', 'w', 'm']) for (const f of ['now', 'prev']) if (rank[k][f]) rank[k][f] = rank[k][f].filter((key) => keep.has(key));
+    await writeJson(path.join(outDir, 'rank.json'), { ...rank, G });
+    log(`關注排行：${rank.day}，今日 ${rank.d.now.length} 款、累積 ${Object.keys(rankLog.days).length} 天`);
+  }
   const MK = lim('MAKER_SHARDS');
   log(`廠商：${await makers.write(outDir, MK)} 家`);
   const outMeta = {
@@ -768,6 +803,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     shards: N,
     infoShards: NI,
     mk: MK,
+    rank: rank ? rank.day : '',
     countries: COUNTRIES.map((c) => ({ cc: c.cc, name: c.name, cur: c.cur, fam: c.fam, lang: c.lang, n: saleLists[c.cc].length, ok: prices[c.cc].size > 0 })),
     games: search.length,
     linked: linkedGroups,
@@ -782,6 +818,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   await writeJson(S('ids.json'), idsOut);
   for (const fam of ['us', 'hk', 'jp']) await writeJson(S(`names-${fam}.json`), names[fam]);
   await writeJson(S('us-miss.json'), usMiss);
+  await writeJson(S('rank.json'), rankLog);
   await writeJson(S('us-need.json'), [...usNeedNext].sort((a, b) => a - b));
   await writeJson(S('hk-miss.json'), hkMiss);
   await writeJson(S('hk-legacy-img.json'), hkLegacyImg);

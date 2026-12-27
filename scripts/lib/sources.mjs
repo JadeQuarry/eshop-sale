@@ -107,6 +107,17 @@ function jpProduct(p) {
   return { off: Number(id) - BASE, name: String(p.name).trim(), img: String(img).split('?')[0], plat: p.productClassCode === 'BEE' ? 2 : 1 };
 }
 
+// 美國商店的暢銷榜：頁面裡附的資料照名次排，回傳商品編號（沒有編號的是實體商品，跳過）
+export function parseUsBest(html) {
+  const m = html.match(/<script[^>]*id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/);
+  try {
+    const list = JSON.parse(m[1]).props.pageProps.page.content.merchandisedGrid;
+    return [...new Set(list.map((x) => String((x && x.nsuid) || '')).filter((x) => /^7001\d{10}$/.test(x)).map((x) => Number(x) - BASE))];
+  } catch {
+    return [];
+  }
+}
+
 export function parseJpListing(html) {
   const items = [];
   let totalPages = 0;
