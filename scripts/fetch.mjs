@@ -11,7 +11,7 @@ import {
   fetchEuCatalog, parseUsBest, parseJpListing, parseJpProduct, parseHkTitlePage, parseHkSoftwarePage, parseHkLegacy,
   resolveUsSlug, nameFromSlug, parseUsProduct, getRates,
 } from './lib/sources.mjs';
-import { buildGroups, makeAliasIndex, zhLevel, shardOf, hasHan, norm, splitEdition } from './lib/match.mjs';
+import { buildGroups, makeAliasIndex, zhLevel, shardOf, hasHan, norm, splitEdition, imgHash } from './lib/match.mjs';
 import { mergeInfo, isParty } from './lib/info.mjs';
 import { Makers } from './lib/makers.mjs';
 import { record, boards, dayOf as rankDay } from './lib/rank.mjs';
@@ -630,16 +630,18 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
 
   // ── 6. 跨區配對 ──
   const recsByFam = { eu: [], us: [], hk: [], jp: [] };
+  const detail = { hk: hkDetail, jp: jpDetail };
   for (const r of eu.recs.values()) if (priced('eu', r.off)) recsByFam.eu.push({ fam: 'eu', ...r });
   for (const fam of ['us', 'hk', 'jp']) {
     for (const [k, v] of Object.entries(names[fam])) {
       const off = Number(k);
       if (!priced(fam, off)) continue;
       const img = v[1] || (fam === 'hk' ? unpackImg(hkLegacyImg[k]) : '') || '';
-      recsByFam[fam].push({ fam, off, name: v[0], img, plat: v[2] || 1, zh: v[3] === undefined ? -1 : v[3], proper: fam !== 'us' || v[5] === 1 });
+      recsByFam[fam].push({ fam, off, name: v[0], img, plat: v[2] || 1, zh: v[3] === undefined ? -1 : v[3], proper: fam !== 'us' || v[5] === 1, shots: ((detail[fam] && detail[fam][k] && detail[fam][k].s) || []).map(imgHash).filter(Boolean) });
     }
   }
-  const groups = buildGroups(recsByFam, aliases);
+  const joined = []; // 靠名稱以外的線索合起來的，記進紀錄
+  const groups = buildGroups(recsByFam, aliases, joined);
 
   // ── 7. 歷史低價（從第一次執行那天開始累積）──
   const hist = {};
@@ -756,6 +758,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
       }
     }
   }
+  const steps = joined.reduce((m, [step]) => m.set(step, (m.get(step) || 0) + 1), new Map());
+  log(`跨區配對：兩區以上的 ${linkedGroups} 款${[...steps].map(([step, n]) => `，靠${step} ${n} 款`).join('')}`);
   status.party = { games: partyGames, sale: partySale };
   log(`派對遊戲：${partyGames} 款；特價中 ${['TW', 'HK', 'US', 'GB'].map((cc) => `${cc} ${partySale[cc] || 0}`).join('、')}`);
   const noImgTotal = Object.values(noImg).reduce((a, b) => a + b, 0);
