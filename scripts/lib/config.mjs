@@ -97,7 +97,7 @@ export const LIMITS = {
   CMP_SHARDS: 64,              // 跨區比價資料切成幾個檔
   MAKER_SHARDS: 32,           // 廠商對照（哪家廠商有哪些遊戲）分成幾個檔
   INFO_SHARDS: 256,           // 遊戲詳細資料（語言、資訊、畫面）分成幾個檔，點進遊戲時才讀其中一個
-  JP_DETAIL_LOOKUPS: 1500,     // 日本每次最多讀幾個商品頁補詳細資料（規格表與截圖；特價中的先讀）
+  JP_DETAIL_LOOKUPS: 1500,     // 日本每次最多讀幾個商品頁（規格表、截圖與跨區配對用的識別碼；特價中的、跟別區對不起來的先讀）
 };
 
 export function limit(name) {

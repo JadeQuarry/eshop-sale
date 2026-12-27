@@ -4,16 +4,46 @@ import assert from 'node:assert/strict';
 import { buildGroups, mixedTitle } from '../lib/match.mjs';
 import { soundsLike } from '../lib/sound.mjs';
 
-// ['us', 編號, 名稱, 主機（預設 1）, 截圖]
+// ['us', 編號, 名稱, 主機（預設 1）, 截圖, 官方識別碼]
 const make = (rows, report) => {
   const by = { eu: [], us: [], hk: [], jp: [] };
-  for (const [fam, off, name, plat = 1, shots = []] of rows) by[fam].push({ fam, off, name, img: '', plat, zh: -1, shots: shots.map((c) => c.repeat(64)) });
+  for (const [fam, off, name, plat = 1, shots = [], aid = ''] of rows) by[fam].push({ fam, off, name, img: '', plat, zh: -1, shots: shots.map((c) => c.repeat(64)), aid });
   const groups = buildGroups(by, {}, report);
   return (...ids) => { // 這幾筆是不是都在同一組，而且那一組沒有別的
     const g = groups.find((x) => x.recs[ids[0].slice(0, 2)]?.off === Number(ids[0].slice(2)));
     return Object.values(g.recs).map((r) => r.fam + r.off).sort().join() === [...ids].sort().join();
   };
 };
+
+test('官方識別碼一樣的就是同一款，名稱完全不像也一樣；識別碼比名稱優先', () => {
+  const same = make([
+    ['eu', 40542, 'Arcade Archives KURIKINTON', 1, [], 'a1'], ['us', 40541, 'Arcade Archives Kurikinton'], ['jp', 40540, 'アーケードアーカイブス 功里金団', 1, [], 'a1'],
+    ['eu', 32912, 'City Bus Driving Simulator', 1, [], 'b1'], ['eu', 75030, 'City Bus Driver Simulator', 1, [], 'b2'], ['hk', 75037, 'City Bus Driving Simulator', 1, [], 'b2'],
+    ['eu', 54731, 'Slave Zero X', 1, [], 'c1'], ['hk', 75364, 'Slave Zero X《零號奴隸X》', 1, [], 'c2'],
+  ]);
+  assert.ok(same('eu40542', 'us40541', 'jp40540'), '美國沒有識別碼，靠名稱接上');
+  assert.ok(same('eu75030', 'hk75037') && same('eu32912'), '名稱一樣、識別碼不一樣的，跟著識別碼走');
+  assert.ok(same('eu54731', 'hk75364'), '各區分開發行、識別碼不同的，還是靠名稱');
+});
+
+test('同一個識別碼有好幾種商品（一般版、豪華版、另一台主機）時，各配各的', () => {
+  const same = make([
+    ['eu', 62316, 'THE KING OF FIGHTERS XIII GLOBAL MATCH Standard Edition', 1, [], 'a1'], ['hk', 62313, 'THE KING OF FIGHTERS XIII GLOBAL MATCH', 1, [], 'a1'], ['hk', 74451, 'THE KING OF FIGHTERS XIII GLOBAL MATCH 豪華版', 1, [], 'a1'],
+    ['eu', 30780, 'A-Train: All Aboard! Tourism', 1, [], 'b1'], ['hk', 30778, 'A列車：開始吧 觀光開發計畫', 1, [], 'b1'], ['hk', 104150, 'A列車：開始吧 觀光開發計畫 Nintendo Switch 2 Edition', 2, [], 'b1'],
+    ['eu', 97435, 'SPLIT FICTION', 2, [], 'c1'], ['hk', 97012, '《雙影奇境》- 好友通行證', 2, [], 'c1'], ['hk', 97437, '雙影奇境', 2, [], 'c1'],
+    ['eu', 47209, 'Circa Infinity Ultimate Edition', 1, [], 'd1'], ['hk', 47206, '環無窮大 終極版', 1, [], 'd1'],
+  ]);
+  assert.ok(same('eu62316', 'hk62313') && same('hk74451'), '一般版對一般版');
+  assert.ok(same('eu30780', 'hk30778') && same('hk104150'), 'Switch 2 版自己一組');
+  assert.ok(same('eu97435', 'hk97437') && same('hk97012'), '版本字看不出來的，選編號最近的');
+  assert.ok(same('eu47209', 'hk47206'), '兩邊都只有一種時，版本的寫法不一樣沒關係');
+});
+
+test('「I & II」拿掉 & 之後不能當成「III」', () => {
+  const same = make([['eu', 101279, 'Alphadia III'], ['hk', 70074, 'Alphadia I & II'], ['eu', 500, 'Rock & Roll'], ['hk', 503, 'Rock Roll']]);
+  assert.ok(same('eu101279') && same('hk70074'));
+  assert.ok(same('eu500', 'hk503'), '一般的 & 有寫沒寫都算一樣');
+});
 
 test('中日文旁邊並排英文名的，跟別區合成同一款；兩種主機的版本各自一組', () => {
   const same = make([
@@ -89,6 +119,9 @@ test('靠日本版搭橋：港台跟日本的截圖一樣、日本跟美國的�
   const same = make([['us', 5000, 'Rusty Spout Rescue Adventure'], ['jp', 5001, 'ラスティ・スパウトレスキューアドベンチャー', 1, ['a', 'b']], ['hk', 11180, '生鏽水管救援大冒險', 1, ['a', 'b']]], report);
   assert.ok(same('us5000', 'jp5001', 'hk11180'));
   assert.deepEqual(report.map((r) => r[0]), ['日文唸法', '官方截圖']);
+  const ids = [];
+  make([['eu', 1, 'Such a Guy', 1, [], 'a1'], ['jp', 2, 'とあるヤツがいた', 1, [], 'a1']], ids);
+  assert.deepEqual(ids.map((r) => [r[0], r[2]]), [['識別碼', 1]]);
 });
 
 test('名稱拆成英文和中日文兩部分', () => {

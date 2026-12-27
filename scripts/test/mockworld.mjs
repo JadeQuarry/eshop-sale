@@ -3,7 +3,8 @@
 import { BASE, COUNTRIES } from '../lib/config.mjs';
 
 // [英文名, 香港／臺灣商店名, 日本商店名, 主機(1=Switch 2=Switch 2), 美金定價, 有無中文(1/0), 旗標]
-// 旗標：J=只在日本賣、X=臺灣沒上架、H=只在香港／臺灣賣（一定有特價）、G=官方商品頁已經下架（讀不到，只剩舊清單有名稱與圖）
+// 旗標：J=只在日本賣、X=臺灣沒上架、H=只在香港／臺灣賣（一定有特價）、G=官方商品頁已經下架（讀不到，只剩舊清單有名稱與圖）、
+//       I=日本版的名稱和封面圖都跟別區不一樣，只能靠官方識別碼對起來
 export const GAMES = [
   ['The Legend of Zelda: Breath of the Wild', '薩爾達傳說 曠野之息', 'ゼルダの伝説 ブレス オブ ザ ワイルド', 1, 59.99, 1, ''],
   ['The Legend of Zelda: Tears of the Kingdom', '薩爾達傳說 王國之淚', 'ゼルダの伝説 ティアーズ オブ ザ キングダム', 1, 69.99, 1, ''],
@@ -72,6 +73,7 @@ export const GAMES = [
   ['', '', '桃太郎電鉄２ ～あなたの町も きっとある～ 東日本編＋西日本編', 2, 69.99, 0, 'J'],
   ['', '', 'SUNSOFT is Back! レトロゲームセレクション2', 1, 34.99, 0, 'J'],
   ['', '只在港台上架的舊遊戲', '', 1, 19.99, 1, 'HG'],
+  ['Such a Guy', '有這麼一個傢伙', 'とあるヤツがいた', 1, 3.99, 0, 'I'],
 ];
 
 // 各國定價相對美金的倍率（概略）與尾數規則
@@ -159,12 +161,12 @@ export function hkTitlePage(o) {
 }
 
 // 仿照實測到的日本 My Nintendo Store 商品頁（store-jp.nintendo.com/item/software/D編號）：沒有結構化資料，名稱在 og:title，規格在表格裡。
-// o：name、id（商品編號）、plat、zh、hero、shots（[[資料夾, 檔名], …]）、handheld、cloud、online、publisher
+// o：name、id（商品編號）、plat、zh、hero、shots（[[資料夾, 檔名], …]）、handheld、cloud、online、publisher、aid（識別碼）
 export function jpItemPage(o) {
   // CERO Z（18 歲以上）：伺服器給的頁面沒有規格表也沒有畫面，只在資料裡標示要先確認年齡
   if (o.adult) {
     return `<!DOCTYPE html><html lang="ja"><head><meta data-react-helmet="true" property="og:title" content="${esc(o.name)}"/><meta data-react-helmet="true" property="og:image" content="${o.hero}"/><title>${esc(o.name)} | My Nintendo Store</title></head><body><div id="app"></div>` +
-      `<script id="mobify-data" type="application/json">{"c_rating":"Z","c_ratingId":5,"c_ratingSystem":"CERO","c_original_needsAgeGate":true}</script></body></html>`;
+      `<script id="mobify-data" type="application/json">{"c_applicationId":"${o.aid || ''}","c_rating":"Z","c_ratingId":5,"c_ratingSystem":"CERO","c_original_needsAgeGate":true}</script></body></html>`;
   }
   const row = (k, v) => `<tr class="w-full border-store-lightgray text-md text-store-black border-b-2"><th class="w-[110px] py-[10px] text-left text-sm font-bold" scope="row">${k}</th><td class="py-[10px] pl-[28px] md:pl-24">${v}</td></tr>`;
   const mode = (label) => `<li class="flex items-center"><svg xmlns="http://www.w3.org/2000/svg" width="44" height="20" viewBox="0 0 44 20" fill="none" aria-label="${label}"><path d="M0 0h4"></path></svg></li>`;
@@ -181,7 +183,7 @@ export function jpItemPage(o) {
     row('<span>対象本体</span>', o.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch') + row('メーカー', esc(o.publisher || '任天堂')) +
     row('対応言語', `<p class="flex flex-col gap-[4px]">${langs}</p><p class="text-sm text-store-gray1">Nintendo Switch 2（日本語・国内専用）では日本語でのみ遊べます。</p>`) +
     `</tbody></table><div class="mb-16"><p class="mb-8 font-bold">対応機能について</p><p class="whitespace-pre-line">本ソフトは以下の機能に対応しています。 - amiibo - サラウンド（リニアPCM）</p></div>` +
-    `<script id="mobify-data" type="application/json">{"__CONFIG__":{"app":{}},"imgs":["https:\\u002F\\u002Fstore-jp.nintendo.com\\u002Fon\\u002Fdemandware.static\\u002F-\\u002Fx.jpg"]}</script></body></html>`;
+    `<script id="mobify-data" type="application/json">{"__CONFIG__":{"app":{}},"c_applicationId":"${o.aid || ''}","imgs":["https:\\u002F\\u002Fstore-jp.nintendo.com\\u002Fon\\u002Fdemandware.static\\u002F-\\u002Fx.jpg"]}</script></body></html>`;
 }
 
 const FAM_OF = Object.fromEntries(COUNTRIES.map((c) => [c.cc, c.fam]));
@@ -219,7 +221,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
       sale.hk = sale.hk || { pct: Math.min(90, 50 + deeper), start: nowSec - 2 * 86400, end: nowSec + 5 * 86400 + 3600 * 7 };
       sale.tw = sale.tw || sale.hk;
     }
-    return { i, en, zh, ja, plat, usd, zhOk, tw: !jpOnly && !flags.includes('X'), jpOnly, hkOnly, gone: flags.includes('G'), ids, sale, hash: fakeHash(i + 1) };
+    return { i, en, zh, ja, plat, usd, zhOk, tw: !jpOnly && !flags.includes('X'), jpOnly, hkOnly, gone: flags.includes('G'), byId: flags.includes('I'), ids, sale, hash: fakeHash(i + 1) };
   });
   const byFamOff = { eu: new Map(), us: new Map(), hk: new Map(), jp: new Map() };
   for (const g of games) for (const f of Object.keys(g.ids)) byFamOff[f].set(g.ids[f], g);
@@ -261,7 +263,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
   const hkOnSale = games.filter((g) => g.ids.hk !== undefined && (g.sale.hk || g.sale.tw));
   const jpOnSale = games.filter((g) => g.sale.jp);
   const hkImg = (g) => `https://store.nintendo.com.hk/media/catalog/product/cache/55351146f864384e20b16a2043f3a323/${g.hash[0]}/${g.hash[1]}/${g.hash}_1791332897.jpg`;
-  const jpImg = (g, kind) => `https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/-/Sites-all-master-catalog/ja_JP/dw0e010394/products/D${BASE + g.ids.jp}/${kind}/${g.jpOnly ? fakeHash(900 + g.i) : g.hash}.jpg`;
+  const jpImg = (g, kind) => `https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/-/Sites-all-master-catalog/ja_JP/dw0e010394/products/D${BASE + g.ids.jp}/${kind}/${g.jpOnly || g.byId ? fakeHash(900 + g.i) : g.hash}.jpg`;
 
   function hkListHtml(list, page, per = 12) {
     const maxPage = Math.max(1, Math.ceil(list.length / per));
@@ -351,7 +353,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
         return html(jpItemPage({
           name: g.ja, id: BASE + g.ids.jp, plat: g.plat, zh: !!g.zhOk, hero: jpImg(g, 'heroBanner').replace('/dw/image/v2/BFGJ_PRD', ''),
           shots: [1, 2].map((k) => ['dw' + fakeHash(7000 + g.i * 2 + k).slice(0, 8), fakeHash(8000 + g.i * 2 + k)]), handheld: g.i % 4 !== 2, cloud: g.i % 3 !== 2, online: g.i % 2 === 0,
-          adult: g === adultJp,
+          adult: g === adultJp, aid: appId(g),
         }));
       }
       return html('not found', 404);

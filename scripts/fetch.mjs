@@ -18,7 +18,7 @@ import { record, boards, dayOf as rankDay } from './lib/rank.mjs';
 
 // 香港官方商品頁讀法的版本：有改動（例如開始記分級）就加一，舊版讀回來不完整的會重讀一次
 const HK_PARSER = 2;
-const JP_PARSER = 2; // 日本商店的讀法版本，同上
+const JP_PARSER = 3; // 日本商店的讀法版本，同上。3＝多讀官方識別碼
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -587,11 +587,34 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     status.sources.us = { ok: !blocked, resolved: ok, known: Object.keys(nm).length, missing: [...saleOffs.us].filter((o) => !nm[o]).length, looked };
   }
 
-  // 5c-2. 日本：補特價中遊戲的詳細資料（規格表的語言、人數、遊玩模式，以及截圖）。順便用規格表的語言清單更正「有沒有中文」。
+  // 跨區配對要用的資料：各區認得名稱、而且查得到價格的商品
+  const detail = { hk: hkDetail, jp: jpDetail };
+  const matchable = () => {
+    const by = { eu: [], us: [], hk: [], jp: [] };
+    for (const r of eu.recs.values()) if (priced('eu', r.off)) by.eu.push({ fam: 'eu', ...r, aid: r.info.aid || '' });
+    for (const fam of ['us', 'hk', 'jp']) {
+      for (const [k, v] of Object.entries(names[fam])) {
+        const off = Number(k);
+        if (!priced(fam, off)) continue;
+        const img = v[1] || (fam === 'hk' ? unpackImg(hkLegacyImg[k]) : '') || '';
+        const d = (detail[fam] && detail[fam][k]) || {};
+        by[fam].push({ fam, off, name: v[0], img, plat: v[2] || 1, zh: v[3] === undefined ? -1 : v[3], proper: fam !== 'us' || v[5] === 1, aid: d.aid || '', shots: (d.s || []).map(imgHash).filter(Boolean) });
+      }
+    }
+    return by;
+  };
+
+  // 5c-2. 日本：讀商品頁，補詳細資料（規格表的語言、人數、遊玩模式，以及截圖）和官方識別碼（跨區配對用）。順便用規格表的語言清單更正「有沒有中文」。
   {
-    // 舊讀法什麼都沒讀到的（多半是要先確認年齡的頁面）重讀一次，把原因記清楚
-    const stale = (o) => !!jpDetail[o] && !jpDetail[o].L && jpDetail[o].pv !== JP_PARSER;
-    const cand = [...saleOffs.jp].filter((o) => names.jp[o] && (!jpDetail[o] || stale(o))).sort((a, b) => stale(b) - stale(a)).slice(0, jp.blocked ? 0 : lim('JP_DETAIL_LOOKUPS'));
+    const max = jp.blocked ? 0 : lim('JP_DETAIL_LOOKUPS');
+    let todo = famIds('jp').filter((o) => names.jp[o] && priced('jp', o) && (!jpDetail[o] || jpDetail[o].pv !== JP_PARSER));
+    if (max && todo.length > max) {
+      // 一次讀不完時的順序：特價中還沒有詳細資料的 → 跟別區還對不起來的（特價中的先）→ 其餘
+      const alone = new Set(buildGroups(matchable(), aliases).filter((g) => g.recs.jp && Object.keys(g.recs).length === 1).map((g) => g.recs.jp.off));
+      const turn = (o) => (saleOffs.jp.has(o) && !jpDetail[o] ? 0 : (alone.has(o) ? 1 : 3) + (saleOffs.jp.has(o) ? 0 : 1));
+      todo = todo.map((o) => [turn(o), o]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    }
+    const cand = todo.slice(0, max);
     let got = 0;
     let fails = 0;
     let stop = false;
@@ -604,7 +627,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         if (it.zh === 0 || it.zh === 1) names.jp[o][3] = it.zh;
         got++;
       } else if (res.status === 404 || res.ok) {
-        jpDetail[o] = { day: dayNum, pv: JP_PARSER }; // 沒有這個商品頁：記下來，不要每次都重查
+        jpDetail[o] = { ...jpDetail[o], day: dayNum, pv: JP_PARSER }; // 沒有這個商品頁：記下來，不要每次都重查；以前讀到的留著
       } else {
         fails++;
         if (res.blocked || (got === 0 && fails >= 20)) stop = true;
@@ -612,7 +635,9 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     });
     const pending = [...saleOffs.jp].filter((o) => names.jp[o] && !jpDetail[o]).length;
     if (pending) status.notes.push(`日本還有 ${pending} 款特價中的遊戲沒讀到詳細資料（語言、畫面），之後幾次更新會補上`);
-    status.sources.jpDetail = { known: Object.keys(jpDetail).length, looked: got, pending };
+    const noId = Object.keys(names.jp).filter((o) => priced('jp', Number(o)) && (!jpDetail[o] || jpDetail[o].pv !== JP_PARSER)).length;
+    if (noId) status.notes.push(`日本還有 ${noId} 款遊戲沒讀到官方識別碼（跨區配對用），之後幾次更新會補上`);
+    status.sources.jpDetail = { known: Object.keys(jpDetail).length, looked: got, pending, noId };
   }
 
   // 5d. 香港／臺灣沒在特價的遊戲：用剩下的時間補名稱與圖片（比價時才看得到名稱）
@@ -629,19 +654,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   }
 
   // ── 6. 跨區配對 ──
-  const recsByFam = { eu: [], us: [], hk: [], jp: [] };
-  const detail = { hk: hkDetail, jp: jpDetail };
-  for (const r of eu.recs.values()) if (priced('eu', r.off)) recsByFam.eu.push({ fam: 'eu', ...r });
-  for (const fam of ['us', 'hk', 'jp']) {
-    for (const [k, v] of Object.entries(names[fam])) {
-      const off = Number(k);
-      if (!priced(fam, off)) continue;
-      const img = v[1] || (fam === 'hk' ? unpackImg(hkLegacyImg[k]) : '') || '';
-      recsByFam[fam].push({ fam, off, name: v[0], img, plat: v[2] || 1, zh: v[3] === undefined ? -1 : v[3], proper: fam !== 'us' || v[5] === 1, shots: ((detail[fam] && detail[fam][k] && detail[fam][k].s) || []).map(imgHash).filter(Boolean) });
-    }
-  }
-  const joined = []; // 靠名稱以外的線索合起來的，記進紀錄
-  const groups = buildGroups(recsByFam, aliases, joined);
+  const joined = []; // 靠識別碼、唸法、截圖這些線索合起來的，記進紀錄
+  const groups = buildGroups(matchable(), aliases, joined);
 
   // ── 7. 歷史低價（從第一次執行那天開始累積）──
   const hist = {};

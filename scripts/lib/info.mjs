@@ -237,6 +237,7 @@ export function jpInfo(html, rows = jpSpecRows(html)) {
     plo: people('インターネット通信'),
     pm: (/aria-label="TVモード対応"/.test(modes) ? PLAY.tv : 0) | (/aria-label="テーブルモード対応"/.test(modes) ? PLAY.table : 0) | (/aria-label="携帯モード対応"/.test(modes) ? PLAY.hand : 0),
     f: (/^対応/.test(val('セーブデータお預かり')) ? FEAT.cloud : 0) | (/amiibo/i.test(feat) ? FEAT.amiibo : 0),
+    aid: ((page.match(/"c_applicationId":"([0-9a-f]{16})"/i) || [])[1] || '').toLowerCase(),
   });
 }
 

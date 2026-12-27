@@ -117,10 +117,10 @@ test('商品頁解析（日本、香港、美國）', () => {
   assert.deepEqual(jp, { name: 'レイトン教授と蒸気の新世界', img: 'https://store-jp.nintendo.com/dw/image/v2/BFGJ_PRD/on/demandware.static/x/heroBanner/690b.jpg', plat: 2, zh: 1, info: {} });
   // 實際的日本商品頁沒有結構化資料：名稱在 og:title，主機、語言、人數、截圖在規格表與圖片區
   const jpHero = 'https://store-jp.nintendo.com/on/demandware.static/-/Sites-all-master-catalog/ja_JP/dw37bf995f/products/D70010000092842/heroBanner/' + 'a'.repeat(64) + '.jpg';
-  const jp2 = parseJpProduct(jpItemPage({ name: 'マリオカート ワールド', id: 70010000092842, plat: 2, zh: true, hero: jpHero, shots: [['dw8dcac88b', 'b'.repeat(64)], ['dw59f78df8', 'c'.repeat(64)]], handheld: false, cloud: false, online: true }));
+  const jp2 = parseJpProduct(jpItemPage({ name: 'マリオカート ワールド', id: 70010000092842, plat: 2, zh: true, hero: jpHero, shots: [['dw8dcac88b', 'b'.repeat(64)], ['dw59f78df8', 'c'.repeat(64)]], handheld: false, cloud: false, online: true, aid: '0100F7E00C70E000' }));
   assert.deepEqual(jp2, {
     name: 'マリオカート ワールド', img: jpHero, plat: 2, zh: 1,
-    info: { s: ['j:dw8dcac88b/products/D70010000092842/screenShot/' + 'b'.repeat(64) + '.jpg', 'j:dw59f78df8/products/D70010000092842/screenShot/' + 'c'.repeat(64) + '.jpg'], L: ['ja', 'en', 'fr', 'zh-Hans', 'zh-Hant'], pub: '任天堂', pl: '1～4', plw: '2～8', plo: '2～24', pm: PLAY.tv | PLAY.table, f: FEAT.amiibo },
+    info: { s: ['j:dw8dcac88b/products/D70010000092842/screenShot/' + 'b'.repeat(64) + '.jpg', 'j:dw59f78df8/products/D70010000092842/screenShot/' + 'c'.repeat(64) + '.jpg'], L: ['ja', 'en', 'fr', 'zh-Hans', 'zh-Hant'], pub: '任天堂', pl: '1～4', plw: '2～8', plo: '2～24', pm: PLAY.tv | PLAY.table, f: FEAT.amiibo, aid: '0100f7e00c70e000' },
   });
   const jp3 = parseJpProduct(jpItemPage({ name: '日本語だけ', id: 70010000098399, plat: 1, zh: false, hero: jpHero }));
   assert.equal(jp3.plat, 1);
@@ -192,8 +192,8 @@ test('完整流程：第一次執行', async () => {
     const sh = (key) => { let x = 0; for (let i = 0; i < key.length; i++) x = (x * 31 + key.charCodeAt(i)) >>> 0; return x % 256; };
     const info = (await readJson(path.join(dirs.outDir, 'info', sh(row[11]) + '.json')))[row[11]];
     assert.ok(info, '特價中的遊戲要有詳細資料');
-    assert.equal(info.src, 'he');
-    assert.deepEqual(info.L, { h: ['ja', 'en', 'es', 'zh-Hans', 'zh-Hant'], e: ['ja', 'en', 'es', 'fr', 'de', 'it', 'ko', 'zh'] });
+    assert.equal(info.src, 'hej');
+    assert.deepEqual(info.L, { h: ['ja', 'en', 'es', 'zh-Hans', 'zh-Hant'], e: ['ja', 'en', 'es', 'fr', 'de', 'it', 'ko', 'zh'], j: ['ja', 'en', 'fr', 'zh-Hans', 'zh-Hant'] });
     assert.equal(info.s.length, 3);
     assert.ok(info.d.startsWith(g.zh) && info.d.length <= 121 && !info.d.includes('不應該出現'));
     // 類型以港台頁面為主；歐洲官方有列派對而港台沒列時補在後面
@@ -217,7 +217,11 @@ test('完整流程：第一次執行', async () => {
     }
     assert.ok(g.sale.jp === undefined || info.L.j, '同一款遊戲在日本也特價時，日本版的語言要另外列出');
     const jpState = await readJson(path.join(dirs.stateDir, 'detail-jp.json'));
-    assert.equal(Object.keys(jpState).length, world.games.filter((x) => x.sale.jp).length, '日本特價中的遊戲都要讀過商品頁');
+    assert.equal(Object.keys(jpState).length, world.games.filter((x) => x.ids.jp !== undefined).length, '日本的遊戲都要讀過商品頁，才有識別碼');
+    assert.ok(Object.values(jpState).every((d) => d.aid));
+    const guy = world.games.find((x) => x.byId);
+    const found = (await readJson(path.join(dirs.outDir, 'search.json'))).filter((r) => JSON.stringify(r).includes(guy.ja) || JSON.stringify(r).includes(guy.en));
+    assert.equal(found.length, 1, '名稱和圖片都不一樣的，靠識別碼合成同一款');
     assert.equal(meta.status.sources.jpDetail.pending, 0);
   }
   assert.deepEqual(meta.status.images, { none: 0, cc: {} }, '沒有縮圖的筆數要記在狀態裡');
@@ -538,6 +542,51 @@ test('日本列為 18 歲以上（CERO Z）的遊戲：記下原因、不存畫�
   const third = await run({ http: fastHttp(world), ...dirs, aliases, now: new Date(next.getTime() + 86400000), log: () => {}, env: ENV }).then(() => readJson(path.join(dirs.outDir, 'meta.json')));
   assert.equal(third.status.sources.jpDetail.looked, 0, '已經記清楚的不用再讀');
   assert.ok((world.calls['store-jp.nintendo.com'] || 0) - before < 10);
+});
+
+test('日本的商品頁一次讀不完時：先讀特價中的，再讀跟別區對不起來的；舊讀法讀的會重讀，補上識別碼', async () => {
+  const now = new Date('2026-12-24T12:00:00Z');
+  let world;
+  let guy;
+  for (let saleSeed = 1; !world || guy.sale.jp; saleSeed++) { // 找一批「只能靠識別碼對的那款」沒在特價的
+    world = createWorld({ now, saleSeed });
+    guy = world.games.find((g) => g.byId);
+  }
+  const dirs = await tmpDirs();
+  const file = path.join(dirs.stateDir, 'detail-jp.json');
+  const jpGames = world.games.filter((g) => g.ids.jp !== undefined);
+  const onSale = jpGames.filter((g) => g.sale.jp);
+  const alone = jpGames.filter((g) => !g.sale.jp && (g.jpOnly || g.byId));
+  const go = (day, max) => run({ http: fastHttp(world), ...dirs, aliases, now: new Date(now.getTime() + day * 86400000), log: () => {}, env: { ...ENV, JP_DETAIL_LOOKUPS: String(max) } });
+  await go(0, 0); // 先把各區的名稱認齊
+  assert.equal(Object.keys(await readJson(file)).length, 0);
+  const m1 = await go(1, onSale.length + alone.length);
+  const first = await readJson(file);
+  assert.deepEqual(Object.keys(first).map(Number).sort((a, b) => a - b), [...onSale, ...alone].map((g) => g.ids.jp).sort((a, b) => a - b), '特價中的，和跟別區對不起來的');
+  const left = jpGames.length - onSale.length - alone.length;
+  assert.equal(m1.status.sources.jpDetail.noId, left);
+  assert.ok(m1.status.notes.some((n) => n.includes(`日本還有 ${left} 款遊戲沒讀到官方識別碼`)));
+  // 換成舊讀法留下的樣子：沒有識別碼
+  await fs.writeFile(file, JSON.stringify(Object.fromEntries(Object.entries(first).map(([k, { aid, ...d }]) => [k, { ...d, pv: 2 }]))));
+  const m2 = await go(2, 1);
+  const second = await readJson(file);
+  assert.deepEqual(Object.keys(second).filter((k) => second[k].aid).map(Number).length, 1, '一次只讀一頁');
+  assert.ok(alone.concat(onSale.filter((g) => g.jpOnly)).some((g) => second[g.ids.jp] && second[g.ids.jp].aid), '對不起來的先重讀');
+  assert.equal(m2.status.sources.jpDetail.noId, jpGames.length - 1);
+  const m3 = await go(3, 500);
+  assert.equal(m3.status.sources.jpDetail.noId, 0);
+  assert.ok(!m3.status.notes.some((n) => n.includes('官方識別碼')));
+  const m4 = await go(4, 500);
+  assert.equal(m4.status.sources.jpDetail.looked, 0, '讀過的不用再讀');
+  // 商品頁後來下架了：以前讀到的語言、截圖留著，也不會一直重讀
+  const [gone] = onSale;
+  const kept = await readJson(file);
+  await fs.writeFile(file, JSON.stringify({ ...kept, [gone.ids.jp]: { ...kept[gone.ids.jp], pv: 2 } }));
+  const http = fastHttp(world);
+  const page = `${BASE + gone.ids.jp}`;
+  const m5 = await run({ http: { ...http, get: (url, o) => (url.endsWith('/D' + page) ? { ok: false, status: 404, text: '' } : http.get(url, o)) }, ...dirs, aliases, now: new Date(now.getTime() + 5 * 86400000), log: () => {}, env: ENV });
+  assert.equal(m5.status.sources.jpDetail.noId, 0);
+  assert.deepEqual((await readJson(file))[gone.ids.jp].L, kept[gone.ids.jp].L);
 });
 
 test('容錯：商店網站擋連線時照樣完成，並留下說明', async () => {

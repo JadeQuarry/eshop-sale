@@ -1,5 +1,6 @@
 // 跨區配對：判斷不同地區的商品是不是「同一款遊戲」。
-// 各區的商品編號互不相通，只能看名稱、封面圖、官方截圖，以及編號近不近（同一款在各區通常是一起登記的，編號只差一點點）。
+// 各區的商品編號互不相通。最準的是官方的軟體識別碼（歐洲、港台、日本的官方資料裡有），一樣就是同一款；
+// 沒有識別碼的，或各區分開發行、識別碼不同的，再看名稱、封面圖、官方截圖，以及編號近不近（同一款在各區通常是一起登記的，編號只差一點點）。
 // 對不起來的就各自獨立顯示。寧可少對，也不要把不同的遊戲湊在一起：湊錯了，比價就是錯的。
 import { kanaSound, soundsLike } from './sound.mjs';
 
@@ -106,7 +107,7 @@ export function keysOf(rec, aliasIdx) {
   const latin = rec.fam === 'eu' || rec.fam === 'us' ? rec.name : latinTitle(rec.name);
   if (latin) {
     push(norm(latin));
-    push(norm(latin, { and: false }));
+    if (!/\b[IVX]+\s*&\s*[IVX]+\b/.test(latin)) push(norm(latin, { and: false })); // 「I & II」拿掉 & 會變成「III」
   }
   // 3) 封面圖指紋相同 → 同一款
   const h = imgHash(rec.img);
@@ -119,18 +120,17 @@ const NEAR = 20; // 編號差這麼少，多半是同一次登記的
 const recsOf = (g) => FAMS.map((f) => g.recs[f]).filter(Boolean);
 const gapOf = (a, b) => Math.min(...recsOf(a).flatMap((x) => recsOf(b).map((y) => Math.abs(x.off - y.off)))); // 兩組最近的編號差多少
 
-// recsByFam: { eu: [...], us: [...], hk: [...], jp: [...] }，每筆 { fam, off, name, img, plat, zh, shots?: [截圖指紋] }
+// recsByFam: { eu: [...], us: [...], hk: [...], jp: [...] }，每筆 { fam, off, name, img, plat, zh, aid?: 識別碼, shots?: [截圖指紋] }
 // 回傳 groups：[{ key, recs: { eu?, us?, hk?, jp? } }]，同一組最多每個家族一筆。
 // report 有給的話，會填上每一步併了哪些：[步驟, 把握, 編號差, 併進去的那筆, 對到的那筆]
 export function buildGroups(recsByFam, aliases, report = null) {
   const aliasIdx = makeAliasIndex(aliases);
-  const byKey = new Map(); // 比對用的字串 → 有它的組
-  let groups = [];
+  let groups = FAMS.flatMap((fam) => (recsByFam[fam] || []).map((rec) => ({ recs: { [fam]: rec }, plat: platOf(rec) }))); // 一開始每個商品自己一組
   const now = (g) => { // 併掉的組，現在是哪一組
     while (g.into) g = g.into;
     return g;
   };
-  const withKey = (k) => [...new Set((byKey.get(k) || []).map(now))];
+  const rank = (g) => FAMS.findIndex((f) => g.recs[f]);
   const fits = (a, b) => a !== b && a.plat === b.plat && !FAMS.some((f) => a.recs[f] && b.recs[f]); // 主機一樣，而且沒有哪一區兩邊都有
   const join = (a, b) => {
     Object.assign(a.recs, b.recs);
@@ -138,32 +138,54 @@ export function buildGroups(recsByFam, aliases, report = null) {
     b.recs = {};
   };
 
-  // ── 第一步：名稱一樣，或封面圖一樣。好幾組都符合時，選編號最近的 ──
-  for (const fam of FAMS) {
-    for (const rec of recsByFam[fam] || []) {
-      const me = { recs: { [fam]: rec }, plat: platOf(rec) };
-      const keys = keysOf(rec, aliasIdx);
-      const hits = keys.map((k) => withKey(k).filter((g) => fits(g, me))).find((c) => c.length);
-      const home = hits ? hits.reduce((a, b) => (gapOf(b, me) < gapOf(a, me) ? b : a)) : me;
-      if (hits) join(home, me);
-      else groups.push(me);
-      for (const k of keys) byKey.set(k, [...(byKey.get(k) || []), home]);
-    }
-  }
-
-  // 後面幾步都是先找出所有可能的配對，再從最有把握的開始併；有一區已經被佔走的就跳過
+  // 先找出所有可能的配對，再從最有把握的開始併；有一區已經被佔走的就跳過
   const settle = (step, pairs) => {
     for (const p of pairs.sort((x, y) => y.score - x.score || x.gap - y.gap)) {
       const [a, b] = [now(p.a), now(p.b)];
       if (!fits(a, b)) continue;
       if (report) report.push([step, p.score, p.gap, p.rec, p.by]);
-      if (FAMS.findIndex((f) => a.recs[f]) <= FAMS.findIndex((f) => b.recs[f])) join(a, b);
+      if (rank(a) <= rank(b)) join(a, b);
       else join(b, a);
     }
     groups = groups.filter((g) => !g.into);
   };
 
-  // ── 第二步：中日文名稱旁邊並排的英文名，跟別區的英文名一模一樣 ──
+  // ── 第一步：官方的軟體識別碼一樣 ──
+  {
+    const byId = new Map();
+    for (const g of groups) {
+      const [rec] = recsOf(g);
+      const id = rec.aid && `${rec.aid} ${g.plat}`;
+      if (id) byId.set(id, [...(byId.get(id) || []), { g, rec }]);
+    }
+    const pairs = [];
+    for (const list of byId.values()) {
+      const single = new Set(list.map((x) => x.rec.fam)).size === list.length; // 每一區都只有一種商品
+      const kind = (rec) => flavorsOf(rec.name).filter((k) => APART.includes(k));
+      list.forEach((x, i) => {
+        for (const y of list.slice(i + 1)) {
+          const alike = sameSet(kind(x.rec), kind(y.rec));
+          if (!single && !alike) continue; // 一般版和豪華版是同一個識別碼、不同的商品
+          pairs.push({ a: x.g, b: y.g, score: alike ? 2 : 1, gap: Math.abs(x.rec.off - y.rec.off), rec: y.rec, by: x.rec });
+        }
+      });
+    }
+    settle('識別碼', pairs);
+  }
+
+  // ── 第二步：名稱一樣，或封面圖一樣。好幾組都符合時，選編號最近的 ──
+  const byKey = new Map(); // 比對用的字串 → 有它的組
+  const withKey = (k) => [...new Set((byKey.get(k) || []).map(now))];
+  for (const me of [...groups].sort((a, b) => rank(a) - rank(b))) {
+    const keys = [...new Set(recsOf(me).flatMap((rec) => keysOf(rec, aliasIdx)))];
+    const hits = keys.map((k) => withKey(k).filter((g) => fits(g, me))).find((c) => c.length);
+    const home = hits ? hits.reduce((a, b) => (gapOf(b, me) < gapOf(a, me) ? b : a)) : me;
+    if (hits) join(home, me);
+    for (const k of keys) byKey.set(k, [...(byKey.get(k) || []), home]);
+  }
+  groups = groups.filter((g) => !g.into);
+
+  // ── 第三步：中日文名稱旁邊並排的英文名，跟別區的英文名一模一樣 ──
   {
     const titles = [...byKey.keys()].filter((k) => k.startsWith('t:') && !k.endsWith(SUFFIX)).map((k) => k.slice(2)).sort();
     // 有沒有「同樣開頭、後面再接別的字」的英文名。只多了數字（續作）或版本的不算：那種的，中日文名稱也會寫出來
@@ -209,14 +231,14 @@ export function buildGroups(recsByFam, aliases, report = null) {
     settle('並排的英文名', pairs);
   }
 
-  // ── 第三步：日文名稱是英文名的唸法，而且編號緊鄰 ──
+  // ── 第四步：日文名稱是英文名的唸法，而且編號緊鄰 ──
   {
     const byOff = new Map();
     for (const g of groups) if (!g.recs.jp) for (const r of recsOf(g)) if (latinTitle(r.name)) byOff.set(r.off, [...(byOff.get(r.off) || []), [g, r]]);
     const pairs = [];
     for (const g of groups) {
       const rec = g.recs.jp;
-      if (!rec || g.recs.eu || g.recs.us) continue;
+      if (!rec || (g.recs.eu && g.recs.us)) continue;
       const { base } = splitEdition(rec.name);
       const sound = kanaSound(base).length;
       if (sound < 3) continue;
@@ -234,7 +256,7 @@ export function buildGroups(recsByFam, aliases, report = null) {
     settle('日文唸法', pairs);
   }
 
-  // ── 第四步：官方截圖一樣（港台和日本的商品頁常用同一套圖）──
+  // ── 第五步：官方截圖一樣（港台和日本的商品頁常用同一套圖）──
   {
     const byShot = new Map();
     for (const g of groups) if (g.recs.jp && !g.recs.hk) for (const s of new Set(g.recs.jp.shots || [])) byShot.set(s, [...(byShot.get(s) || []), g]);
