@@ -112,7 +112,7 @@
 | 改更新時間 | `.github/workflows/clock.yml` 的 `SLOTS`（臺灣時間，用空格隔開，要幾次就寫幾個） |
 | 改每次更新要做哪些步驟 | `scripts/ci/run.sh` |
 | 開關玩家標籤、成人向等 | 網站上的「管理員設定」 |
-| 改畫面 | `site/index.html`、`site/style.css`、`site/app.js` |
+| 改畫面 | `site/index.html`、`site/style.css`、`site/app.js`。返回和關閉要讓網頁自己收起畫面，不要呼叫 `history.back()`：iPhone 有時不理它，會卡在遊戲頁出不去 |
 
 ## 在自己電腦上執行（非必要）
 

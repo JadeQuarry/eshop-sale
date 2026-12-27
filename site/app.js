@@ -317,7 +317,7 @@
     showNotice();
     RENDER[S.tab]();
     refreshFavDot();
-    if (game && game.entry) showGame(game.key, game.title, game.img, game.pushed, game.tab);
+    if (game && game.entry) showGame(game.key, game.title, game.img, game.tab);
   }
   // 公告：過了截止日就不顯示；看過按叉叉的人，同一則不再出現
   function showNotice() {
@@ -621,11 +621,13 @@
   }
 
   // ───────── 遊戲頁面（價格／語言／評論／資訊／畫面） ─────────
-  // 點進一款遊戲後蓋在清單上面的一整頁。網址會變成 #g/代碼，所以手機的「返回」會回到清單，也可以把網址存起來直接開。
+  // 點進一款遊戲後蓋在清單上面的一整頁。網址會變成 #g/代碼，所以手機的返回手勢會回到清單，也可以把網址存起來直接開。
+  // 左上角的返回、看圖的叉叉都是自己把畫面收起來，不要改成叫瀏覽器「上一頁」（history.back）：
+  // iPhone 把網頁從背景叫回來之後，瀏覽器有時不理「上一頁」，等它的話就會卡在遊戲頁出不去。
   const GTABS = [['price', '價格'], ['lang', '語言'], ['review', '評論'], ['info', '資訊'], ['shots', '畫面']];
   const BACK = '<path d="M15 5l-7 7 7 7"/>';
   const PLAYICON = '<path d="M9 7.5v9l7-4.5z"/>';
-  let game = null; // 目前開著的遊戲：{ key, pushed, entry, info, title, img, tab, panel }
+  let game = null; // 目前開著的遊戲：{ key, entry, info, title, img, tab, panel }
   let lastFocus = null;
 
   function getInfo(key) {
@@ -646,19 +648,37 @@
     }
     return { key, photo: m[2] === undefined ? -1 : Number(m[2]) };
   };
-  const setHash = (hash, push) => {
+  // 瀏覽器的上一頁紀錄：打開遊戲頁疊一層、放大看圖再疊一層，手機的返回手勢才會一層一層退。
+  // 自己收起畫面時只改網址，那一層留給下一次用，所以最多兩層。layer＝現在在第幾層
+  const layerNow = () => (history.state && history.state.layer) || 0;
+  let layer = layerNow();
+  // 改網址。want＝至少要在第幾層，不到的話往上疊一層
+  function setHash(hash, want = 0) {
     try {
-      history[push ? 'pushState' : 'replaceState'](null, '', hash);
-      return true;
+      const at = layerNow();
+      if (want > at) {
+        if (!history.state) history.replaceState({ layer: 0 }, ''); // 底下那一頁也記上層數，退回來的時候才認得
+        history.pushState({ layer: at + 1 }, '', hash);
+      } else history.replaceState(history.state, '', hash);
     } catch {
-      return false; // 有些環境不能改網址，功能照常
+      /* 有些環境不能改網址，功能照常 */
     }
-  };
-  // 網址變了（按返回、手動改網址）之後，讓畫面跟上
+    layer = layerNow();
+  }
+  const gameHash = () => '#g/' + encodeURIComponent(game.key);
+  // 網址變了（手機的返回手勢、從通知點進來、手動改網址）之後，讓畫面跟上
   function syncRoute() {
+    const back = history.state && layerNow() < layer; // 往回退了一層（通知或手動改的網址沒有記層數，不算）
+    layer = layerNow();
     const r = routeOf();
+    if (r && back) {
+      // 退到的那一層可能是早就關掉的遊戲，所以不看網址：只收起最上面的，再把網址改成跟畫面一樣
+      if (!$('#viewer').hidden) hideViewer();
+      else if (game) hideGame();
+      return setHash(game ? gameHash() : '#' + S.tab);
+    }
     if (r) {
-      if (!game || game.key !== r.key) showGame(r.key, '', '', false);
+      if (!game || game.key !== r.key) showGame(r.key, '', '');
       if (r.photo >= 0) showViewer(r.photo);
       else hideViewer();
       return;
@@ -670,13 +690,12 @@
   }
   function openGame(key, title, img) {
     lastFocus = document.activeElement;
-    showGame(key, title, img, setHash('#g/' + encodeURIComponent(key), true));
+    setHash('#g/' + encodeURIComponent(key), 1);
+    showGame(key, title, img);
   }
   function closeGame() {
-    if (!game) return;
-    if (game.pushed) return history.back(); // 回到清單（會觸發 syncRoute 收起這一頁）
-    setHash('#' + S.tab, false);
     hideGame();
+    setHash('#' + S.tab);
   }
   function hideGame() {
     game = null;
@@ -703,12 +722,25 @@
   };
   const extLink = (href, cls, ...kids) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: cls }, ...kids);
 
-  async function showGame(key, title, img, pushed, tab, keep) {
+  // 返回、關閉用的按鈕：手指一放開就動作，不等瀏覽器補上「點擊」。iPhone 主畫面的網頁有時會漏掉那一下，看起來就像按了沒反應
+  function quickBtn(props, act, icon) {
+    const btn = h('button', { type: 'button', ...props, onclick: act }, icon);
+    btn.addEventListener('touchend', (ev) => {
+      const { clientX: x, clientY: y } = ev.changedTouches[0];
+      const r = btn.getBoundingClientRect();
+      if (!ev.cancelable || ev.touches.length || x < r.left || x > r.right || y < r.top || y > r.bottom) return; // 正在捲動，或手指滑開了
+      ev.preventDefault(); // 不要再補點擊，不然畫面收起來之後會點到底下的東西
+      act();
+    });
+    return btn;
+  }
+
+  async function showGame(key, title, img, tab, keep) {
     const keepTop = keep ? $('#game').scrollTop : 0;
     const keepId = keep && document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.set : '';
-    const me = (game = { key, pushed, entry: null, info: undefined, title: title || '', img: img || '', tab: tab || 'price' });
+    const me = (game = { key, entry: null, info: undefined, title: title || '', img: img || '', tab: tab || 'price' });
     const body = $('#gameBody');
-    const backBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': '返回', onclick: closeGame }, svg(BACK));
+    const backBtn = quickBtn({ class: 'icon-btn', 'aria-label': '返回' }, closeGame, svg(BACK));
     const top = (t, k, name) =>
       h('header', { class: 'gtop' }, backBtn, h('p', { class: 'gtop-title', text: t }),
         h('div', { class: 'gtop-actions' }, k ? starBtn(k, 'icon-btn') : null,
@@ -788,7 +820,7 @@
     // 管理員在這一頁改了標記之後，重畫上半部與底下的清單
     const redo = () => {
       if (game !== me) return;
-      showGame(me.key, main, me.img, me.pushed, me.tab, true);
+      showGame(me.key, main, me.img, me.tab, true);
       if (S.tab === 'sale' && saleDom) updateList(false);
       else RENDER[S.tab]();
       refreshFavDot();
@@ -1121,29 +1153,23 @@
     ];
   }
 
-  // 截圖放大：左右滑動或按兩側切換，按返回或關閉回到遊戲頁
-  let viewerPushed = false;
+  // 截圖放大：左右滑動或按兩側切換，用返回手勢或按叉叉回到遊戲頁
   let viewerStep = null; // 放大檢視開著時：換上一張（-1）或下一張（1），給方向鍵用
   function openViewer(i) {
     if (!game) return;
-    viewerPushed = setHash(`#g/${encodeURIComponent(game.key)}/p${i}`, true);
+    setHash(`${gameHash()}/p${i}`, 2);
     showViewer(i);
   }
   function closeViewer() {
     if ($('#viewer').hidden) return;
-    if (viewerPushed) {
-      viewerPushed = false;
-      return history.back();
-    }
-    if (game) setHash('#g/' + encodeURIComponent(game.key), false);
     hideViewer();
+    if (game) setHash(gameHash());
   }
   function hideViewer() {
     const v = $('#viewer');
     if (v.hidden) return;
     v.hidden = true;
     v.replaceChildren();
-    viewerPushed = false;
     viewerStep = null;
   }
   function showViewer(i) {
@@ -1163,11 +1189,11 @@
       img.src = shotUrl(shots[cur], true);
       img.alt = `遊戲畫面 ${cur + 1}`;
       count.textContent = `${cur + 1} / ${n}`;
-      if (game) setHash(`#g/${encodeURIComponent(game.key)}/p${cur}`, false);
+      if (game) setHash(`${gameHash()}/p${cur}`);
     };
     const prev = h('button', { type: 'button', class: 'vnav prev', 'aria-label': '上一張', onclick: () => show(cur - 1) }, svg(BACK));
     const next = h('button', { type: 'button', class: 'vnav next', 'aria-label': '下一張', onclick: () => show(cur + 1) }, svg(BACK));
-    const close = h('button', { type: 'button', class: 'vclose', 'aria-label': '關閉', onclick: closeViewer }, svg(CLOSE));
+    const close = quickBtn({ class: 'vclose', 'aria-label': '關閉' }, closeViewer, svg(CLOSE));
     let x0 = null;
     const stage = h('div', { class: 'vstage', onclick: (ev) => { if (ev.target === stage) closeViewer(); } }, img);
     stage.addEventListener('touchstart', (ev) => { x0 = ev.touches.length === 1 ? ev.touches[0].clientX : null; }, { passive: true });
@@ -1664,13 +1690,7 @@
     if (!RENDER[tab]) tab = 'sale';
     S.tab = tab;
     document.querySelectorAll('.tabs button').forEach((b) => (b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
-    if (push && location.hash.slice(1) !== tab) {
-      try {
-        history.replaceState(null, '', '#' + tab);
-      } catch {
-        /* 有些環境不能改網址，略過 */
-      }
-    }
+    if (push && location.hash.slice(1) !== tab) setHash('#' + tab);
     window.scrollTo(0, 0);
     saleDom = tab === 'sale' ? saleDom : null;
     RENDER[tab]();
