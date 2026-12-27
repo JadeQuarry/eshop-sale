@@ -1422,10 +1422,9 @@
     const T = playerTags();
     return !!(T && T.getSite && T.isAdmin());
   };
-  const showAdminTab = () => {
-    const on = canAdmin();
-    $('#adminTab').hidden = !on;
-    $('.tabs').classList.toggle('five', on);
+  // 「說明」和「管理員設定」兩個分頁只給管理員看
+  const showAdminTabs = () => {
+    for (const id of ['#aboutTab', '#adminTab']) $(id).hidden = !canAdmin();
   };
   async function renderAdmin() {
     const view = $('#view');
@@ -1440,7 +1439,7 @@
       if (S.tab !== 'admin') return;
       return view.replaceChildren(h('p', { class: 'state' }, h('b', null, '現在沒辦法確認'), tagErr(e)), h('p', { class: 'center' }, h('button', { type: 'button', class: 'toggle', onclick: renderAdmin }, '再試一次')));
     }
-    showAdminTab();
+    showAdminTabs();
     if (S.tab !== 'admin') return;
     if (!me.admin) {
       return view.replaceChildren(h('div', { class: 'prose' }, h('section', null, h('h2', null, '管理員設定'),
@@ -1786,7 +1785,7 @@
   // ───────── 分頁切換與啟動 ─────────
   const RENDER = { sale: renderSale, search: renderSearch, fav: renderFav, about: renderAbout, admin: renderAdmin };
   function go(tab, push) {
-    if (!RENDER[tab]) tab = 'sale';
+    if (!RENDER[tab] || (tab === 'about' && !canAdmin())) tab = 'sale'; // 「說明」只給管理員看，其他人直接開網址也會回到特價
     S.tab = tab;
     document.querySelectorAll('.tabs button').forEach((b) => (b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
     if (push && location.hash.slice(1) !== tab) setHash('#' + tab);
@@ -1844,7 +1843,7 @@
     }
     if (!country(S.cc) || !country(S.cc).ok) S.cc = (S.meta.countries.find((c) => c.ok) || S.meta.countries[0]).cc;
     showUpdated();
-    showAdminTab();
+    showAdminTabs();
     showNotice();
     PICK = SSPick.create({ store, h, countries: S.meta.countries, changed: pickChanged });
     const T = playerTags();

@@ -193,11 +193,10 @@ s { text-decoration-thickness: 1px; }
 .status .bad { color: var(--sale); }
 
 /* 底部分頁列 */
-.tabs { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr); max-width: 720px; margin: 0 auto;
+.tabs { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); max-width: 720px; margin: 0 auto;
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--line); }
 .tabs button { position: relative; height: var(--tabs-h); display: grid; place-items: center; align-content: center; gap: 3px; font-size: 11px; color: var(--muted); }
 .tabs button[hidden] { display: none; }
-.tabs.five { grid-template-columns: repeat(5, 1fr); }
 .tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .tabs button[aria-current="page"] { color: var(--ink); font-weight: 700; }
 .tabs button[aria-current="page"] svg { stroke-width: 2.1; }
