@@ -329,6 +329,24 @@ test('完整流程：第一次執行', async () => {
     assert.ok(yes >= 2 && no >= 5, `派對 ${yes} 款、非派對 ${no} 款`);
     assert.ok(meta.status.party.games > 0 && meta.status.party.sale.HK > 0);
   }
+  // 關注排行：日本人氣順＋美國暢銷榜，附上要顯示的遊戲資料；名次存進狀態，之後才算得出本週、本月
+  {
+    assert.deepEqual([meta.status.sources.rank.ok, meta.status.sources.rank.days], [true, 1]);
+    const rank = await readJson(path.join(dirs.outDir, 'rank.json'));
+    assert.equal(rank.day, meta.rank);
+    assert.equal(rank.d.prev, null);
+    assert.deepEqual(rank.w.now, rank.d.now);
+    assert.equal(new Set(rank.d.now).size, rank.d.now.length);
+    const log = await readJson(path.join(dirs.stateDir, 'rank.json'));
+    const usTop = world.games.filter((x) => x.ids.us !== undefined).reverse()[0];
+    assert.equal(log.days[rank.day].us[0], usTop.ids.us);
+    assert.ok(log.days[rank.day].jp.length > 10);
+    for (const key of rank.d.now) {
+      const full = (await readJson(path.join(dirs.outDir, 'cmp', shardOf(key, meta.shards) + '.json')))[key];
+      assert.deepEqual(rank.G[key].n, full.n);
+      for (const [cc, p] of Object.entries(rank.G[key].c)) assert.deepEqual(p, full.c[cc].slice(0, 4));
+    }
+  }
   // 廠商對照（管理員的廠商黑名單用）：每一地區的廠商、開發商都查得到，而且代碼跟清單的一樣
   {
     const maker = async (name) => (await readJson(path.join(dirs.outDir, 'mk', makerShard(makerId(name), meta.mk) + '.json')))[makerId(name)];

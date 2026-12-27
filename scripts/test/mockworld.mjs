@@ -374,6 +374,12 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
       if (/^\/us\/titles\//.test(u.pathname)) return new Response(null, { status: 302, headers: { location: '/us/store/' + u.pathname.slice(4) } });
       if (/^\/us\/store\/titles\//.test(u.pathname)) return new Response(null, { status: 302, headers: { location: '/store/games/' } });
       if (u.pathname === '/store/games/') return new Response(null, { status: 302, headers: { location: '/us/store/games/' } });
+      // 美國商店的暢銷榜（照 2026-12-27 實際看到的）：照名次排，夾著沒有編號的實體商品
+      if (u.pathname === '/us/store/games/best-sellers/') {
+        const list = games.filter((g) => g.ids.us !== undefined).reverse().slice(0, 30).map((g) => ({ __typename: 'Product', name: g.en, nsuid: String(BASE + g.ids.us), urlKey: slugify(g.en) }));
+        list.splice(1, 0, { __typename: 'Product', name: '實體商品', nsuid: null, urlKey: 'x' });
+        return html(`<html><body><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { page: { content: { merchandisedGrid: list } } } } })}</script></body></html>`);
+      }
       if (u.pathname === '/hk/software/switch') return html(`<html><body><div class="ncmn-grid">${hkGames.slice(0, 6).map(hkUnitHtml).join('')}</div></body></html>`);
       if (/^\/(tw|hk)\/data\/json\/switch_software\.json$/.test(u.pathname)) return json(hkGames.slice(4, 12).concat(hkGames.filter((g) => g.hkOnly)).map((g) => ({ release_date: '2022.6.24', title: g.zh, media: 'eshop', lang: g.zhOk ? 'CN' : 'JP', thumb_img: `${BASE + g.ids.hk}.jpeg`, link: `https://store.nintendo.com.hk/${BASE + g.ids.hk}`, platform: 'Nintendo Switch' })).concat([{ title: '只有盒裝版', media: 'package', lang: 'CN', link: '/switch/x/store/' }]));
       const m = u.pathname.match(/^\/us\/store\/products\/([a-z0-9-]+)\/$/);

@@ -57,6 +57,7 @@ export const URLS = {
   hkSoftware: 'https://www.nintendo.com/hk/software/switch',
   hkLegacy: ['https://www.nintendo.com/tw/data/json/switch_software.json', 'https://www.nintendo.com/hk/data/json/switch_software.json'],
   usTitle: (id) => `https://ec.nintendo.com/US/en/titles/${id}`,
+  usBest: 'https://www.nintendo.com/us/store/games/best-sellers/', // 美國商店的暢銷榜（照名次列 100 款）
   usProduct: (slug) => `https://www.nintendo.com/us/store/products/${slug}/`,
   rates: [
     'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/twd.json',
@@ -87,6 +88,7 @@ export const LIMITS = {
   JP_LIST_MAX_PAGES: 420,      // 日本特價清單最多翻幾頁（一頁 18 款）
   JP_LIST_MIN_MISSING: 150,    // 缺名稱的特價遊戲超過這個數才去翻特價清單
   JP_CATALOG_PAGES: 60,        // 日本全部遊戲的清單，每次接著往下翻幾頁（慢慢把沒特價的也認起來）
+  RANK_JP_PAGES: 25,           // 關注排行：日本商店的人氣順讀前幾頁（一頁 18 款）
   ITEM_LOOKUPS: 120,           // 日本每次最多逐一查幾個商品頁（補漏網之魚）
   HK_TITLE_LOOKUPS: 2500,      // 香港／臺灣每次最多逐一查幾個官方商品頁
   US_RESOLVE: 3000,            // 美區每次最多解析幾個商品網址
