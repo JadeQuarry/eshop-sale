@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { makerId, makerShard } from '../lib/makers.mjs';
 import { createHttp } from '../lib/http.mjs';
 import { run, packImg, unpackImg } from '../fetch.mjs';
 import { createWorld, GAMES, hkTitlePage, jpItemPage } from './mockworld.mjs';
@@ -177,6 +178,7 @@ test('完整流程：第一次執行', async () => {
 
   assert.equal(meta.countries.length, 22);
   assert.ok(meta.countries.every((c) => c.ok), '所有地區都應該成功');
+  assert.equal(meta.countries.find((c) => c.cc === 'TW').name, '臺灣', '地區名稱用正體寫法（畫面、價格清單、通知都用這個名稱）');
   for (const cc of ['TW', 'HK', 'JP', 'US', 'MX', 'GB', 'ZA']) assert.ok(meta.countries.find((c) => c.cc === cc).n > 10, cc + ' 應該有特價清單');
   assert.equal(meta.status.warnings.length, 0);
   assert.equal(meta.games >= GAMES.length - 2, true);
@@ -243,7 +245,7 @@ test('完整流程：第一次執行', async () => {
   for (const it of tw.items) {
     const [off, title, , img, reg, sale, end, start, plat, z, lw, key] = it;
     const g = world.byFamOff.hk.get(off);
-    assert.ok(g && g.tw, '台灣清單只會有台灣有上架的遊戲');
+    assert.ok(g && g.tw, '臺灣清單只會有臺灣有上架的遊戲');
     assert.equal(title, g.zh);
     assert.ok(sale < reg && sale > 0);
     assert.equal(end, g.sale.tw.end);
@@ -252,7 +254,7 @@ test('完整流程：第一次執行', async () => {
     assert.equal(lw, 0, '剛開始追蹤時不該標史低');
     assert.ok(/^[a-z]:/.test(img), '圖片網址應壓縮成短代碼');
     assert.ok(/^[euhj][0-9a-z]+$/.test(key));
-    // 香港／台灣的官方商品頁有列對應語言，直接以它為準
+    // 香港／臺灣的官方商品頁有列對應語言，直接以它為準
     assert.equal(z, g.zhOk ? 1 : 0, g.en);
   }
   assert.equal(tw.items.length, world.games.filter((g) => g.tw && g.sale.tw).length);
@@ -327,6 +329,19 @@ test('完整流程：第一次執行', async () => {
     assert.ok(yes >= 2 && no >= 5, `派對 ${yes} 款、非派對 ${no} 款`);
     assert.ok(meta.status.party.games > 0 && meta.status.party.sale.HK > 0);
   }
+  // 廠商對照（管理員的廠商黑名單用）：每一地區的廠商、開發商都查得到，而且代碼跟清單的一樣
+  {
+    const maker = async (name) => (await readJson(path.join(dirs.outDir, 'mk', makerShard(makerId(name), meta.mk) + '.json')))[makerId(name)];
+    const g = world.games.find((x) => x.i % 2 && x.ids.eu !== undefined && !x.hkOnly && !x.gone && search.some((r) => r[0] === 'e' + x.ids.eu.toString(36)));
+    const x = await maker('Sample Studio');
+    assert.equal(x.m, 'Sample Studio');
+    assert.ok(x.k.includes('e' + g.ids.eu.toString(36)));
+    assert.equal(x.k.length, x.n.length);
+    const all = new Set(search.map((r) => r[0]));
+    for (const name of ['Nintendo', '任天堂', 'Sample Studio']) assert.ok((await maker(name)).k.every((k) => all.has(k)), `${name} 的遊戲都要在搜尋清單裡`);
+    const list = await readJson(path.join(dirs.outDir, 'makers.json'));
+    assert.deepEqual(list.find((r) => r[0] === 'Sample Studio'), ['Sample Studio', makerId('Sample Studio'), x.k.length]);
+  }
   assert.ok(search.some((r) => r[1] === '薩爾達傳說 王國之淚' && r[2] === 'The Legend of Zelda: Tears of the Kingdom'));
 });
 
@@ -358,6 +373,22 @@ test('完整流程：隔天只做日常更新，20 天後更低價會標史低',
   await run({ http: fastHttp(w4), ...dirs, aliases, now: d4, log: () => {}, env: ENV });
   const hk4 = await readJson(path.join(dirs.outDir, 'sale', 'HK.json'));
   assert.ok(hk4.items.every((x) => x[10] === 0), '價格回到比史低高時不該標史低');
+});
+
+test('美國商店有價格、卻沒有商品頁的：不會誤以為網站不給連，新遊戲照樣認得；查不到的記下來，不用每次重查', async () => {
+  const dirs = await tmpDirs();
+  const go = async (day, opt) => {
+    const now = new Date(day + 'T12:00:00Z');
+    const world = createWorld({ now, saleSeed: 3, ...opt });
+    const meta = await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
+    return { world, warnings: meta.status.warnings, known: Object.keys(await readJson(path.join(dirs.stateDir, 'names-us.json'))).length };
+  };
+  const a = await go('2026-12-01', { hold: 3 });
+  const b = await go('2026-12-09', { ghosts: 40 });
+  assert.deepEqual(b.warnings, []);
+  assert.equal(b.known, a.known + 3, '新上架的三款都認得');
+  const c = await go('2026-12-10', { ghosts: 40 });
+  assert.equal(c.world.calls['ec.nintendo.com'] || 0, 0, '沒有商品頁的，隔天不用再查');
 });
 
 test('上次列出來卻沒有縮圖的美區遊戲：這次會直接讀官方商品頁補圖', async () => {
@@ -513,7 +544,7 @@ test('容錯：價格介面大量失敗時整次放棄，不輸出不完整資�
   await assert.rejects(() => fs.access(path.join(dirs.outDir, 'meta.json')), '失敗時不應寫出資料');
 });
 
-test('香港／台灣官方來源的解析（依實測到的結構）', () => {
+test('香港／臺灣官方來源的解析（依實測到的結構）', () => {
   const page = '<html><head><title>超級瑪利歐銀河｜下載版軟體｜任天堂</title><meta name="search.name" content="超級瑪利歐銀河"/><meta name="search.platform" content="HAC"/><meta name="search.thumbnail" content="https://img-eshop.cdn.nintendo.net/i/a4b83fe878411b7bf7c156155ce84a709c5c64fd1626a5176ee1bdcbae0924aa.jpg"/></head><body><div>平台</div><div>Nintendo Switch</div><div>對應語言</div><div><span>日文</span>, <span>英文</span>, <span>中文 (繁體字)</span></div><p>若要使用保管儲存資料服務</p></body></html>';
   assert.deepEqual(parseHkTitlePage(page), { name: '超級瑪利歐銀河', img: 'https://img-eshop.cdn.nintendo.net/i/a4b83fe878411b7bf7c156155ce84a709c5c64fd1626a5176ee1bdcbae0924aa.jpg', plat: 1, zh: 1, info: {} });
 
@@ -621,7 +652,7 @@ test('每次查詢有上限：一次查不完會記住進度，下次接著查�
   assert.ok(meta.countries.every((c) => c.ok));
   const world = createWorld({ now });
   const tw = await readJson(path.join(dirs.outDir, 'sale', 'TW.json'));
-  assert.equal(tw.items.length, world.games.filter((g) => g.tw && g.sale.tw).length, '補齊後台灣的特價清單要完整');
+  assert.equal(tw.items.length, world.games.filter((g) => g.tw && g.sale.tw).length, '補齊後臺灣的特價清單要完整');
   const key = 'e' + world.games[0].ids.eu.toString(36);
   let entry = null;
   for (let i = 0; i < meta.shards; i++) {

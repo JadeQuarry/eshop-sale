@@ -2,8 +2,8 @@
 // 這裡的價格與折扣都是編出來的範例，不是真實資料。
 import { BASE, COUNTRIES } from '../lib/config.mjs';
 
-// [英文名, 香港／台灣商店名, 日本商店名, 主機(1=Switch 2=Switch 2), 美金定價, 有無中文(1/0), 旗標]
-// 旗標：J=只在日本賣、X=台灣沒上架、H=只在香港／台灣賣（一定有特價）、G=官方商品頁已經下架（讀不到，只剩舊清單有名稱與圖）
+// [英文名, 香港／臺灣商店名, 日本商店名, 主機(1=Switch 2=Switch 2), 美金定價, 有無中文(1/0), 旗標]
+// 旗標：J=只在日本賣、X=臺灣沒上架、H=只在香港／臺灣賣（一定有特價）、G=官方商品頁已經下架（讀不到，只剩舊清單有名稱與圖）
 export const GAMES = [
   ['The Legend of Zelda: Breath of the Wild', '薩爾達傳說 曠野之息', 'ゼルダの伝説 ブレス オブ ザ ワイルド', 1, 59.99, 1, ''],
   ['The Legend of Zelda: Tears of the Kingdom', '薩爾達傳說 王國之淚', 'ゼルダの伝説 ティアーズ オブ ザ キングダム', 1, 69.99, 1, ''],
@@ -109,7 +109,7 @@ const fakeHash = (n) => {
   return s;
 };
 
-// 仿照實測到的香港／台灣官方商品頁（ec.nintendo.com/HK/zh/titles/編號）：欄位位置與寫法照實際頁面，內容是編的。
+// 仿照實測到的香港／臺灣官方商品頁（ec.nintendo.com/HK/zh/titles/編號）：欄位位置與寫法照實際頁面，內容是編的。
 // o：name、plat(1|2)、hero（主圖網址）、zh（有無中文）、shots（截圖檔名）、videos（YouTube 編號）、handheld、cloud、demo、iap、online、dlc、aid、publisher、tagline、desc
 export function hkTitlePage(o) {
   const platName = o.plat === 2 ? 'Nintendo Switch 2' : 'Nintendo Switch';
@@ -189,10 +189,11 @@ const START = { eu: 100, us: 5000, hk: 9000, jp: 12000 };
 const STEP = { eu: 13, us: 11, hk: 7, jp: 9 };
 
 // opts：now（模擬的現在時間）、saleSeed（換一個數字就換一批特價）、deeper（特價再打幾折，用來測史低）、
-//       block（要模擬連不上的網站清單）、priceFailRate（價格介面失敗比例）、priceBlockAfter（價格介面查幾次之後開始回 403）
+//       block（要模擬連不上的網站清單）、priceFailRate（價格介面失敗比例）、priceBlockAfter（價格介面查幾次之後開始回 403）、
+//       ghosts（美國商店多幾款有價格、卻沒有商品頁的）、hold（最後幾款特價中的美區遊戲還沒上架）
 // sample：產生預覽用的範例資料時開。測試時會隨意挑一些遊戲標成 18 歲以上或派對，範例資料則不標 18 歲以上、派對只標真的像派對的
 const PARTY_NAME = /派對|Party|Sports|Overcooked|WarioWare|1-2-Switch|Bomberman|桃太郎|Among Us|Fall Guys|Kart|Taiko|太鼓|Just Dance/i;
-export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block = [], priceFailRate = 0, priceBlockAfter = 0, sample = false } = {}) {
+export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block = [], priceFailRate = 0, priceBlockAfter = 0, ghosts = 0, hold = 0, sample = false } = {}) {
   const nowSec = Math.floor(now.getTime() / 1000);
   const isParty = (g, rest) => (sample ? PARTY_NAME.test(`${g.en} ${g.zh}`) : g.i % 5 === rest);
   const games = GAMES.map((g, i) => {
@@ -222,6 +223,8 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
   });
   const byFamOff = { eu: new Map(), us: new Map(), hk: new Map(), jp: new Map() };
   for (const g of games) for (const f of Object.keys(g.ids)) byFamOff[f].set(g.ids[f], g);
+  if (hold) for (const [o] of [...byFamOff.us].filter(([, g]) => g.sale.us).slice(-hold)) byFamOff.us.delete(o);
+  for (let k = 0; k < ghosts; k++) byFamOff.us.set(START.us + 5 + k * STEP.us, { ghost: true, usd: 9.99, sale: { us: { pct: 50, start: nowSec - 86400, end: nowSec + 5 * 86400 } } });
 
   function priceEntry(cc, off) {
     const fam = FAM_OF[cc];
@@ -288,7 +291,7 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
     return `<!DOCTYPE html><html><head><title>セール中ソフト | Nintendo Store</title></head><body><div id="app"></div><script id="mobify-data" type="application/json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script></body></html>`;
   }
 
-  // 香港／台灣共用編號的官方商品頁與香港官網軟體頁（依實際頁面的結構）
+  // 香港／臺灣共用編號的官方商品頁與香港官網軟體頁（依實際頁面的結構）
   // 只在日本賣的特價遊戲裡，最後一款當作 CERO Z
   const jpOnlySale = games.filter((g) => g.jpOnly && g.sale.jp);
   const adultJp = !sample && jpOnlySale.length > 1 ? jpOnlySale[jpOnlySale.length - 1] : null;
@@ -363,9 +366,14 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
       const m = u.pathname.match(/^\/US\/en\/titles\/(7001\d{10})$/);
       const g = m && byFamOff.us.get(Number(m[1]) - BASE);
       if (!g) return html('not found', 404);
+      if (g.ghost) return new Response(null, { status: 302, headers: { location: `https://www.nintendo.com/us/titles/${m[1]}/` } });
       return new Response(null, { status: 302, headers: { location: `https://www.nintendo.com/us/store/products/${slugify(g.en)}-switch${g.plat === 2 ? '-2' : ''}/` } });
     }
     if (u.host === 'www.nintendo.com') {
+      // 沒有商品頁的會轉好幾次，最後到「所有遊戲」的總頁面（照 2026-12-26 實際看到的）
+      if (/^\/us\/titles\//.test(u.pathname)) return new Response(null, { status: 302, headers: { location: '/us/store/' + u.pathname.slice(4) } });
+      if (/^\/us\/store\/titles\//.test(u.pathname)) return new Response(null, { status: 302, headers: { location: '/store/games/' } });
+      if (u.pathname === '/store/games/') return new Response(null, { status: 302, headers: { location: '/us/store/games/' } });
       if (u.pathname === '/hk/software/switch') return html(`<html><body><div class="ncmn-grid">${hkGames.slice(0, 6).map(hkUnitHtml).join('')}</div></body></html>`);
       if (/^\/(tw|hk)\/data\/json\/switch_software\.json$/.test(u.pathname)) return json(hkGames.slice(4, 12).concat(hkGames.filter((g) => g.hkOnly)).map((g) => ({ release_date: '2022.6.24', title: g.zh, media: 'eshop', lang: g.zhOk ? 'CN' : 'JP', thumb_img: `${BASE + g.ids.hk}.jpeg`, link: `https://store.nintendo.com.hk/${BASE + g.ids.hk}`, platform: 'Nintendo Switch' })).concat([{ title: '只有盒裝版', media: 'package', lang: 'CN', link: '/switch/x/store/' }]));
       const m = u.pathname.match(/^\/us\/store\/products\/([a-z0-9-]+)\/$/);

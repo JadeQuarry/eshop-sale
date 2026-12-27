@@ -6,6 +6,7 @@
 // 另外有兩筆管理者的設定，所有人都讀得到，只有管理者能改：
 //   config/site  = { off: 關掉的標籤, notice: 公告, block: 擋字清單, cats: 分類標籤, start: 第一次來訪的預設畫面 }
 //   config/games = { g: { 遊戲代碼: { k: 各地區代碼, n: 名稱, a: 成人向 1／不是 0, h: 隱藏, r: 推薦短評, c: 分類標籤 } } }
+//                  g 裡面的 mk_{廠商代號} 是廠商黑名單，只記代號、不記名稱
 (() => {
   'use strict';
   const MAX_CHARS = 12; // 一個標籤最多幾個字
@@ -191,6 +192,10 @@
         return tally(next, user && user.uid);
       },
       forget: () => cache.clear(),
+      // ── 收藏特價通知的登記：push/{pc_ 或 sw_}{裝置代碼} = { d: 加密過的內容, at: 時間 }，加密在 push.js 就做好了 ──
+      whoami: async () => (await signIn()).uid,
+      putPush: (id, d) => commit([{ update: { name: `${root}/push/${id}`, fields: { d: { stringValue: d } } }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }] }]),
+      dropPush: (id) => commit([{ delete: `${root}/push/${id}` }]),
       // ── 全站設定與單款遊戲的標記：所有人讀得到，只有管理者改得動 ──
       async getSite() {
         const rows = await call(`${db}/v1/${root}:batchGet?key=${apiKey}`, { documents: [`${root}/config/site`, `${root}/config/games`] });

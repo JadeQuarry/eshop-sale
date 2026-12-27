@@ -122,7 +122,7 @@ export function euInfo(d) {
   });
 }
 
-// 香港／台灣官方商品頁 → 詳細資料（中文）
+// 香港／臺灣官方商品頁 → 詳細資料（中文）
 //   ld：頁面裡的結構化資料（VideoGame）　hero：主圖網址　plat：1＝Switch、2＝Switch 2　tagline：頁面的一句話簡介
 export function hkInfo(html, { ld = null, hero = '', plat = 1, tagline = '', publisher = '' } = {}) {
   const page = String(html || '');

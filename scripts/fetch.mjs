@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 主程式：抓各區遊戲清單與價格 → 換算新台幣 → 跨區配對 → 累積歷史低價 → 輸出 app 要讀的資料檔。
-// 用法：node scripts/fetch.mjs      （GitHub Actions 每天會自動執行）
+// 用法：node scripts/fetch.mjs      （GitHub Actions 每天會自動執行三次）
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,6 +13,7 @@ import {
 } from './lib/sources.mjs';
 import { buildGroups, makeAliasIndex, zhLevel, shardOf, hasHan, norm, splitEdition } from './lib/match.mjs';
 import { mergeInfo, isParty } from './lib/info.mjs';
+import { Makers } from './lib/makers.mjs';
 
 // 香港官方商品頁讀法的版本：有改動（例如開始記分級）就加一，舊版讀回來不完整的會重讀一次
 const HK_PARSER = 2;
@@ -149,8 +150,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const usMiss = await readJson(S('us-miss.json'), {});
   const usNeed = new Set(await readJson(S('us-need.json'), [])); // 上次列出來卻沒有縮圖的美區遊戲：這次直接讀商品頁補圖
   const hkMiss = await readJson(S('hk-miss.json'), {});
-  const hkLegacyImg = await readJson(S('hk-legacy-img.json'), {}); // 香港／台灣舊清單附的宣傳圖：官方商品頁拿不到圖時的備用縮圖
-  const hkDetail = await readJson(S('detail-hk.json'), {}); // 香港／台灣官方商品頁讀到的詳細資料（語言、資訊、畫面），格式見 lib/info.mjs
+  const hkLegacyImg = await readJson(S('hk-legacy-img.json'), {}); // 香港／臺灣舊清單附的宣傳圖：官方商品頁拿不到圖時的備用縮圖
+  const hkDetail = await readJson(S('detail-hk.json'), {}); // 香港／臺灣官方商品頁讀到的詳細資料（語言、資訊、畫面），格式見 lib/info.mjs
   const jpDetail = await readJson(S('detail-jp.json'), {}); // 日本商店商品頁讀到的詳細資料（規格表與截圖）
   const prices = {};
   for (const c of COUNTRIES) prices[c.cc] = loadPrices(await readJson(S(`prices-${c.cc}.json`), {}));
@@ -183,7 +184,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const euOffs = [...eu.recs.keys()].sort((a, b) => a - b);
   const famIds = (fam) => (fam === 'eu' ? euOffs : [...ids[fam].set].sort((a, b) => a - b));
 
-  // 3a. 香港／台灣：官網舊版清單（一個月讀一次就夠）與官網軟體頁（最近與即將發售的遊戲）
+  // 3a. 香港／臺灣：官網舊版清單（一個月讀一次就夠）與官網軟體頁（最近與即將發售的遊戲）
   {
     let legacy = 0;
     if (!meta.hkLegacyDay || dayNum - meta.hkLegacyDay >= 30 || meta.hkLegacyV !== 2) {
@@ -354,7 +355,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     return out.sort((a, b) => a - b);
   };
 
-  // 4a. 歐洲參考國；香港（含掃編號）與台灣；日本；美國（含掃編號）
+  // 4a. 歐洲參考國；香港（含掃編號）與臺灣；日本；美國（含掃編號）
   await refFull('eu');
   log(`GB：${prices.GB.size} 筆價格`);
   await refFull('hk');
@@ -370,7 +371,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     if (!canGo()) break;
     await refreshOther(cc, onSaleIn(FAMILY_REF[fam]));
   }
-  // 4c. 各國輪流把還沒查過、或隔比較久的價格補上。第一輪盡量補完，之後每次各補四分之一。
+  // 4c. 各國輪流把還沒查過、或隔比較久的價格補上。第一輪盡量補完，之後每次各補四分之一（一天更新三次，一天多一點輪完）。
   meta.rot = meta.rot || {};
   meta.rotDone = meta.rotDone || {};
   for (const t of others) {
@@ -428,10 +429,10 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     saleOffs[fam] = sset;
   }
 
-  // 5a. 香港（台灣共用）：逐一讀官方商品頁。特價中的現在就查；沒特價的排到最後，用剩下的時間慢慢補。
+  // 5a. 香港（臺灣共用）：逐一讀官方商品頁。特價中的現在就查；沒特價的排到最後，用剩下的時間慢慢補。
   const hk = { looked: 0, fails: 0, blocked: false, status: 0, left: lim('HK_TITLE_LOOKUPS') };
   const hkTodo = (o) => !(hkMiss[o] && dayNum - hkMiss[o] < 14);
-  // 台灣也在特價的排前面：app 預設看台灣，名稱、圖片與詳細資料先補這些
+  // 臺灣也在特價的排前面：app 預設看臺灣，名稱、圖片與詳細資料先補這些
   const twOnSale = (o) => {
     const p = prices.TW && prices.TW.get(o);
     return p && isSale(p, nowSec) ? 1 : 0;
@@ -514,6 +515,13 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     let blocked = false;
     let lastStatus = 0;
     let left = lim('US_RESOLVE');
+    // 有些商品有價格、卻沒有商品頁，官方會一直轉到「所有遊戲」。連續很多個都查不到時，拿幾款以前查得到的再試：
+    // 它們也查不到，才是網站不給連
+    let alive = null;
+    const siteWorks = () => (alive ||= (async () => {
+      for (const o of [...saleOffs.us].filter((x) => nm[x] && nm[x][4]).slice(0, 3)) if ((await resolveUsSlug(http, BASE + o)).slug) return true;
+      return false;
+    })());
     const resolveMany = async (list) => {
       const cand = list.slice(0, left);
       left -= cand.length;
@@ -527,8 +535,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         } else {
           fails++;
           lastStatus = r.status;
-          if (r.status === 404 || r.status === 200 || (r.status >= 300 && r.status < 400)) usMiss[o] = dayNum;
-          if (ok === 0 && fails >= 25) blocked = true;
+          if (r.status === 404 || r.status === 200 || r.status === -1 || (r.status >= 300 && r.status < 400)) usMiss[o] = dayNum; // -1＝一直轉來轉去
+          if (ok === 0 && fails >= 25 && !(await siteWorks())) blocked = true;
         }
       });
     };
@@ -587,15 +595,15 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     status.sources.jpDetail = { known: Object.keys(jpDetail).length, looked: got, pending };
   }
 
-  // 5d. 香港／台灣沒在特價的遊戲：用剩下的時間補名稱與圖片（比價時才看得到名稱）
+  // 5d. 香港／臺灣沒在特價的遊戲：用剩下的時間補名稱與圖片（比價時才看得到名稱）
   {
     const rest = famIds('hk').filter((o) => !saleOffs.hk.has(o) && priced('hk', o) && hkTodo(o));
     await hkLookups(hkOrder(rest));
-    if (hk.blocked) warn(`香港／台灣的官方商品頁讀不到（HTTP ${hk.status}），這兩區這次只會顯示先前已認得的遊戲`);
+    if (hk.blocked) warn(`香港／臺灣的官方商品頁讀不到（HTTP ${hk.status}），這兩區這次只會顯示先前已認得的遊戲`);
     const missing = hkSale.filter((o) => !names.hk[o]).length;
-    if (missing) status.notes.push(`香港／台灣還有 ${missing} 款特價中的遊戲沒認出名稱，暫時不會列出，之後幾次更新會補上`);
+    if (missing) status.notes.push(`香港／臺灣還有 ${missing} 款特價中的遊戲沒認出名稱，暫時不會列出，之後幾次更新會補上`);
     const noDetail = hkSale.filter((o) => names.hk[o] && !hkDetail[o] && hkTodo(o)).length; // 官方已經沒有商品頁的不算
-    if (noDetail) status.notes.push(`香港／台灣還有 ${noDetail} 款特價中的遊戲沒讀到詳細資料（語言、資訊、畫面），之後幾次更新會補上`);
+    if (noDetail) status.notes.push(`香港／臺灣還有 ${noDetail} 款特價中的遊戲沒讀到詳細資料（語言、資訊、畫面），之後幾次更新會補上`);
     const reread = hkSale.filter((o) => names.hk[o] && hkStale(o) && hkTodo(o)).length; // 用舊讀法讀的、還要重讀一次的
     status.sources.hk = { ok: !hk.blocked, known: Object.keys(names.hk).length, missing, looked: hk.looked, detail: Object.keys(hkDetail).length, noDetail, reread };
   }
@@ -632,6 +640,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const N = lim('CMP_SHARDS');
   const NI = lim('INFO_SHARDS');
   const infoOut = Array.from({ length: NI }, () => ({}));
+  const makers = new Makers();
   let infoCount = 0;
   const cmp = Array.from({ length: N }, () => ({}));
   const saleLists = Object.fromEntries(COUNTRIES.map((c) => [c.cc, []]));
@@ -686,6 +695,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         infoOut[shardOf(g.key, NI)][g.key] = inf;
         infoCount++;
       }
+      // 各地區的廠商可能不同家，全部都算
+      makers.add(g.key, zhName || enName || jaName, [R.hk && hkDetail[R.hk.off], R.eu && R.eu.info, R.jp && jpDetail[R.jp.off]].flatMap((d) => (d ? [d.pub, d.dev] : [])));
       if (isParty(inf)) {
         party = 1;
         entry.y = 1;
@@ -704,7 +715,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
       const rec = R[fam];
       if (!rec) continue;
       const title = fam === 'us' && !rec.proper && R.eu ? R.eu.name : rec.name;
-      // 副標題：香港／台灣補英文名（商品名已含英文就不重複），其他地區補中文名
+      // 副標題：香港／臺灣補英文名（商品名已含英文就不重複），其他地區補中文名
       const sub = fam === 'hk' ? (enName && !norm(rec.name).includes(norm(enName)) ? enName : '') : zhName || (fam === 'jp' ? enName : '');
       // 其餘語言的名稱只拿來搜尋，不顯示
       const more = [...new Set([zhName, enName, jaName].filter((n) => n && n !== title && n !== sub))].join(' ');
@@ -745,6 +756,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   status.info = { games: infoCount, hk: Object.keys(hkDetail).length, jp: Object.keys(jpDetail).length };
   log(`詳細資料：${infoCount} 款（港台官方頁面 ${Object.keys(hkDetail).length} 款、日本商店 ${Object.keys(jpDetail).length} 款）`);
   await writeJson(path.join(outDir, 'search.json'), search);
+  const MK = lim('MAKER_SHARDS');
+  log(`廠商：${await makers.write(outDir, MK)} 家`);
   const outMeta = {
     v: 1,
     updated: now.toISOString(),
@@ -754,6 +767,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     ratesDate: meta.ratesDate,
     shards: N,
     infoShards: NI,
+    mk: MK,
     countries: COUNTRIES.map((c) => ({ cc: c.cc, name: c.name, cur: c.cur, fam: c.fam, lang: c.lang, n: saleLists[c.cc].length, ok: prices[c.cc].size > 0 })),
     games: search.length,
     linked: linkedGroups,

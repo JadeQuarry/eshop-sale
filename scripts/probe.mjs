@@ -35,7 +35,7 @@ await check('匯率', async () => {
   return { ok: !!r, note: r ? `${r.source} ${r.date} ${JSON.stringify(r.rates)}` : '三個來源都拿不到' };
 });
 
-for (const [cc, off, what] of [['TW', 50752, '香港／台灣共用編號'], ['HK', 50752, ''], ['JP', 26, ''], ['US', 964, ''], ['MX', 964, '美洲共用編號'], ['GB', 691, ''], ['ZA', 691, '歐洲共用編號']]) {
+for (const [cc, off, what] of [['TW', 50752, '香港／臺灣共用編號'], ['HK', 50752, ''], ['JP', 26, ''], ['US', 964, ''], ['MX', 964, '美洲共用編號'], ['GB', 691, ''], ['ZA', 691, '歐洲共用編號']]) {
   await check(`價格介面 ${cc} ${what}`, async () => {
     const r = await http.getJson(`${URLS.price}?country=${cc}&lang=en&ids=${BASE + off},${BASE + off + 1},${BASE + 3207}`);
     if (!r.ok) return { ok: false, note: `HTTP ${r.status}`, body: r.text };
@@ -61,9 +61,9 @@ await check('日本商店：特價清單第 1 頁', async () => {
 await check('日本商店：全部清單第 2 頁', () => page(URLS.jpList(2, false), parseJpListing, (o) => ({ ok: o.items.length > 0, note: `${o.items.length} 款；第一款 ${JSON.stringify(o.items[0] || null)}` })));
 await check('日本商店：商品頁', () => page(URLS.jpItem(BASE + (jpFirst ? jpFirst.off : 102604)), parseJpProduct, (o) => ({ ok: !!o, note: JSON.stringify(o) })));
 
-// 香港／台灣：官方商品頁、官網軟體頁、官網舊版清單。（store.nintendo.com.hk 對 GitHub 的主機有防機器人檢查，不使用。）
-await check('香港／台灣：官方商品頁', () => page(URLS.hkTitle(BASE + 50752), parseHkTitlePage, (o) => ({ ok: !!o, note: JSON.stringify(o) })));
-await check('香港／台灣：商品頁的詳細資料（語言、資訊、畫面）', () =>
+// 香港／臺灣：官方商品頁、官網軟體頁、官網舊版清單。（store.nintendo.com.hk 對 GitHub 的主機有防機器人檢查，不使用。）
+await check('香港／臺灣：官方商品頁', () => page(URLS.hkTitle(BASE + 50752), parseHkTitlePage, (o) => ({ ok: !!o, note: JSON.stringify(o) })));
+await check('香港／臺灣：商品頁的詳細資料（語言、資訊、畫面）', () =>
   page(URLS.hkTitle(BASE + 50752), parseHkTitlePage, (o) => {
     const i = (o && o.info) || {};
     return {
@@ -73,7 +73,7 @@ await check('香港／台灣：商品頁的詳細資料（語言、資訊、畫�
   }));
 await check('香港官網：軟體頁', () => page(URLS.hkSoftware, parseHkSoftwarePage, (o) => ({ ok: o.length > 0, note: `${o.length} 款；第一款 ${JSON.stringify(o[0] || null)}` })));
 for (const u of URLS.hkLegacy) {
-  await check('香港／台灣官網：舊版清單 ' + u.split('/')[3], () => page(u, parseHkLegacy, (o) => ({ ok: o.length > 0, note: `${o.length} 款；第一款 ${JSON.stringify(o[0] || null)}` })));
+  await check('香港／臺灣官網：舊版清單 ' + u.split('/')[3], () => page(u, parseHkLegacy, (o) => ({ ok: o.length > 0, note: `${o.length} 款；第一款 ${JSON.stringify(o[0] || null)}` })));
 }
 
 let slug = '';

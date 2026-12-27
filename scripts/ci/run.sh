@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 由 .github/workflows/update.yml 呼叫，每次更新實際要做的事都在這裡。
-# 環境變數：MODE（update 或 probe）、FULL_SCAN（1＝完整重掃）、GITHUB_TOKEN。
+# 環境變數：MODE（update、auto 或 probe）、FULL_SCAN（1＝完整重掃）、GITHUB_TOKEN。
 set -uo pipefail
 
 MODE="${MODE:-update}"
@@ -56,8 +56,8 @@ TICK=$!
 
 say "開始：$(date -u +%FT%TZ)　event=${GITHUB_EVENT_NAME:-local}　mode=$MODE　full_scan=${FULL_SCAN:-}　run=${GITHUB_RUN_ID:-}　sha=${GITHUB_SHA:-}"
 
-# 排程的例行更新不做來源檢查；手動執行或程式有更動時才做。
-if { [ "$MODE" = probe ] && [ -z "${ARGS:-}" ]; } || { [ "$MODE" != probe ] && [ "${GITHUB_EVENT_NAME:-}" != schedule ]; }; then
+# 例行更新（auto）不做來源檢查；手動執行或程式有更動時才做。
+if { [ "$MODE" = probe ] && [ -z "${ARGS:-}" ]; } || [ "$MODE" = update ]; then
   say ""
   say "── 檢查資料來源 ──"
   $PROBE_CMD 2>&1 | tee -a "$LOG"
@@ -73,6 +73,7 @@ if [ "$MODE" = probe ]; then
 fi
 
 say ""
+now="$(date +%s)" # 這次更新從什麼時候開始，最後記到 last-full.txt，定時檢查（clock.sh）會看
 say "── 取回上次的狀態 ──"
 if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
   if git fetch -q --depth=1 origin state && git archive FETCH_HEAD | tar -x -C state; then
@@ -103,6 +104,9 @@ say ""
 say "── 抓各地區價格並產生資料 ──"
 $FETCH_CMD 2>&1 | tee -a "$LOG"
 if [ "${PIPESTATUS[0]}" -ne 0 ]; then exit 1; fi
+
+# 有用進階參數的是臨時的小更新，不算這個時段的完整更新
+if [ -z "${ARGS:-}" ]; then echo "$now" > state/last-full.txt; fi
 
 say ""
 say "── 存回狀態 ──"

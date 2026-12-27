@@ -154,6 +154,13 @@ s { text-decoration-thickness: 1px; }
 .sentinel { height: 1px; }
 
 /* 搜尋結果、收藏 */
+.pushbox { display: flex; align-items: center; gap: 12px; margin: 8px 12px 0; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.pushbox[hidden] { display: none; }
+.pushbox p { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.pushbox b { display: block; font-size: 14px; font-weight: 700; color: var(--ink); }
+.pushbox button { flex: none; min-height: 38px; }
+.pushbox button:disabled { opacity: .55; }
+.btn-push { padding: 9px 14px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 500; }
 .rowlist { display: grid; gap: 8px; padding: 8px 12px 0; }
 .result { position: relative; display: block; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 11px 46px 11px 14px; }
 .result .title { -webkit-line-clamp: 2; }
@@ -309,6 +316,13 @@ s { text-decoration-thickness: 1px; }
 .words li:not(.muted) { display: inline-flex; align-items: center; padding-left: 12px; border: 1px solid var(--line); border-radius: 999px; }
 .prose .mark-open { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 8px 0; text-align: left; font-size: 14px; }
 .mark-open b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-recent.makers > li { flex-wrap: wrap; }
+.makers > li > ul { flex: 1 0 100%; list-style: none; margin: 0; padding: 0 0 10px 12px; max-height: 260px; overflow-y: auto; }
+.makers > li > ul[hidden] { display: none; }
+.makers > li > ul li { border: 0; }
+.makers > li > ul button { width: 100%; padding: 6px 0; text-align: left; font-size: 13px; color: var(--muted); }
+.maker-hits .toggle { flex: none; margin: 5px 0; }
+.maker-hits span.muted { flex: none; }
 /* 遊戲頁：管理這款遊戲、站長推薦、其他人看不到的提醒 */
 .gmark { display: grid; gap: 8px; padding: 0 16px; }
 .gmark:empty { display: none; }
@@ -353,6 +367,21 @@ s { text-decoration-thickness: 1px; }
 /* 畫面分頁 */
 .gsec { display: grid; gap: 8px; }
 .gsec h3 { padding: 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.pickhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pickbtn { flex: none; min-height: 36px; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 500; scroll-margin: 120px 0; }
+.pickbtn.on, .pickbtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.pickbox { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.pickbox[hidden], .gbest[hidden], .tag[hidden], .hint[hidden] { display: none; }
+.pickbox p { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+.picks { display: flex; flex-wrap: wrap; gap: 7px; }
+.pick { min-height: 36px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); font-size: 13.5px; font-weight: 500; }
+.pick[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--ink); }
+.pickfoot { display: flex; gap: 8px; margin-top: 12px; }
+.pickfoot button { flex: 1; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink); font-size: 13.5px; }
+.pickfoot .go { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.picklist { display: grid; gap: 8px; }
+.pickleft { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px; font-size: 12.5px; color: var(--muted); }
+.pickleft button { flex: none; min-height: 36px; padding: 6px 8px; color: var(--accent); font-size: 13.5px; font-weight: 500; }
 .shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .shot { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--chip); }
 .shot img, .video img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -386,6 +415,7 @@ s { text-decoration-thickness: 1px; }
 
 @media (min-width: 700px) {
   .list, .rowlist { padding-left: 16px; padding-right: 16px; }
+  .pushbox { margin-left: 16px; margin-right: 16px; }
   .gpanel { padding-left: 16px; padding-right: 16px; }
   .shots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   /* 電腦與平板：放大的圖最多約佔螢幕八成，左右留給切換鍵 */

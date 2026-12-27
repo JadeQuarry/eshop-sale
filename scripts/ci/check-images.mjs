@@ -21,7 +21,7 @@ const IMG = {
   l: (r) => 'https://www.nintendo.com/hk/software/img/bnr/' + r,
   t: (r) => 'https://www.nintendo.com/tw/software/img/bnr/' + r,
 };
-const NAME = { e: '歐洲官網', a: '歐洲圖片主機', j: '日本商店', h: '香港商店', n: 'eShop 圖片主機', c: '香港官網', u: '美國圖片主機', l: '香港舊清單', t: '台灣舊清單', https: '完整網址' };
+const NAME = { e: '歐洲官網', a: '歐洲圖片主機', j: '日本商店', h: '香港商店', n: 'eShop 圖片主機', c: '香港官網', u: '美國圖片主機', l: '香港舊清單', t: '臺灣舊清單', https: '完整網址' };
 const first = (p) => String(p || '').split('|')[0];
 const urlOf = (p) => (p && p[1] === ':' && IMG[p[0]] ? IMG[p[0]](p.slice(2)) : /^https:\/\//.test(p || '') ? p : '');
 const PER = Number(process.env.IMG_SAMPLE || 80);
