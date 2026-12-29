@@ -77,6 +77,11 @@
     const d = new Date(ms);
     return `${d.getMonth() + 1}/${d.getDate()}`;
   };
+  // 第幾天 → 日期；不是今年的寫出年份（最低價紀錄會跨年）
+  const dayText = (day) => {
+    const d = new Date(day * 86400000);
+    return (d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '/') + md(d);
+  };
   function endText(end) {
     if (!end) return { text: '', soon: false };
     const ms = end * 1000 - Date.now();
@@ -177,14 +182,19 @@
     for (const c of S.meta.countries) {
       const p = entry.c[c.cc];
       if (!p) continue;
-      const [off, reg, cut, end, low, lowDay] = p;
+      // base＝這一波特價之前的最低價（-1＝不知道）、baseDay＝那一天、flag＝1 平史低／2 新史低（關注排行的資料沒標籤時只有前四欄）
+      const [off, reg, cut, end, base = -1, baseDay = 0, flag = 0] = p;
       const sale = live(end) ? cut : 0; // 過了截止時間就當作恢復原價
       const eff = sale || reg;
-      rows.push({ c, id: BASE + off, reg, sale, end, low, lowDay, eff, twd: eff * S.meta.rates[c.cur] });
+      rows.push({ c, id: BASE + off, reg, sale, end, base, baseDay, hl: sale ? flag : 0, eff, twd: eff * S.meta.rates[c.cur] });
     }
     return rows.sort((a, b) => a.twd - b.twd);
   }
-  const histReady = () => (Date.parse(S.meta.updated) - Date.parse(S.meta.since + 'T00:00:00Z')) / 86400000 >= S.meta.histMinDays;
+  // 史低標籤：現在的特價跟「這一波特價之前」的最低價比，一樣是平史低（1）、更便宜是新史低（2）。管理員關掉「史低」就都不顯示
+  const sinceText = () => S.meta.since.replace(/-/g, '/');
+  const LOW_NAME = { 1: '平史低', 2: '新史低' };
+  const lowTag = (flag) => (!LOW_NAME[flag] || !siteOn('low') ? null
+    : h('span', { class: 'tag low' + (flag === 2 ? ' new' : ''), title: `${sinceText()} 開始記錄以來，${flag === 2 ? '比這次特價之前的最低價還便宜' : '跟這次特價之前的最低價一樣'}`, text: LOW_NAME[flag] }));
 
   // ───────── 隱藏成人向、不喜歡的遊戲 ─────────
   // 成人向是看遊戲名稱裡有沒有這些字眼（不是依分級），所以會有漏網或誤判；開關在「特價」頁
@@ -196,7 +206,7 @@
     ['adult', '成人向遊戲', '關掉後，所有人都看不到成人向遊戲，「隱藏成人向」按鈕也會一起消失。', '是看遊戲名稱裡的字眼判斷；漏網或誤判的，可以到那款遊戲的頁面自己標。'],
     ['party', '派對', '關掉後，只拿掉「派對」標籤和篩選按鈕，遊戲照樣顯示。'],
     ['zh', '中文', '關掉後，只拿掉「中文」標籤和「有中文」按鈕，遊戲照樣顯示。'],
-    ['low', '史低', '關掉後，只拿掉「史低」標籤和篩選按鈕，遊戲照樣顯示。'],
+    ['low', '史低', '關掉後，只拿掉「新史低」「平史低」標籤和「史低」篩選按鈕，遊戲照樣顯示。'],
     ['tags', '玩家標籤', '關掉後，「評論」分頁不顯示玩家留的標籤，也不能新增。已經留下的不會刪除。'],
   ];
   const strs = (x, max) => (Array.isArray(x) ? x : []).filter((s) => typeof s === 'string' && s).slice(0, max);
@@ -498,7 +508,7 @@
     const filters = h('div', { class: 'filters' }, seg, sort,
       siteOn('zh') ? toggle('zh', '有中文', '只看標示有中文或推定有中文的遊戲') : null,
       siteOn('party') ? toggle('party', '派對', '只看任天堂官方類型列為派對的遊戲') : null,
-      siteOn('low') && histReady() ? toggle('low', '史低', '只看目前是追蹤以來最低價的遊戲') : null,
+      siteOn('low') ? toggle('low', '史低', '只看新史低、平史低的遊戲') : null,
       toggle('best', '這區最便宜', '只看在這個地區買最划算的遊戲'), extra,
       !siteOn('adult') ? null : h('button', { type: 'button', class: 'toggle', title: '依遊戲名稱裡的字眼與站長的標記判斷，可能有漏網或誤判', 'aria-pressed': String(S.hideAdult), onclick: (ev) => { S.hideAdult = !S.hideAdult; store.set('hideAdult', S.hideAdult); ev.currentTarget.setAttribute('aria-pressed', String(S.hideAdult)); updateList(true); } }, '隱藏成人向'),
       h('div', { class: 'field' }, input));
@@ -681,6 +691,7 @@
           h('span', { class: 'local' }, x.c.cur === 'TWD' ? null : money(x.eff, x.c.cur) + ' ', x.sale ? h('s', null, money(x.reg, x.c.cur)) : null)),
         h('span', { class: 'foot' }, moved,
           x && x.sale ? h('span', { class: 'tag pct', text: `−${Math.round((1 - x.sale / x.reg) * 100)}%` }) : null,
+          x ? lowTag(x.hl) : null,
           x ? h('span', { class: 'tag', title: sale ? '特價的國家裡最便宜的' : '各國裡最便宜的', text: `${x.c.name}最便宜` }) : null,
           e.y ? partyTag() : null, recTag(mark), catTags(mark), e.p === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : null,
           when.text ? h('span', { class: 'when' + (when.soon ? ' soon' : ''), text: when.text }) : null)),
@@ -708,7 +719,7 @@
         h('span', { class: 'local' }, isTw ? null : money(sale, c.cur) + ' ', h('s', null, money(reg, c.cur)))),
       h('span', { class: 'foot' },
         h('span', { class: 'tag pct', text: `−${pct}%` }),
-        lw && siteOn('low') ? h('span', { class: 'tag low', title: '目前是開始追蹤以來的最低價', text: '史低' }) : null,
+        lowTag(lw),
         !siteOn('zh') ? null : z === 1 ? h('span', { class: 'tag zh', title: '資料標示有中文', text: '中文' }) : z === 2 ? h('span', { class: 'tag zh maybe', title: '依其他地區版本或中文商品名推定，購買前請確認', text: '中文？' }) : null,
         party ? partyTag() : null, recTag(mark), catTags(mark),
         plat === 2 ? h('span', { class: 'tag s2', text: 'Switch 2' }) : null,
@@ -979,11 +990,12 @@
   function pricePanel(g) {
     const entry = g.entry;
     const rows = g.rows;
-    const ready = histReady();
     const draw = (part) => h('ol', { class: 'rows' }, part.map((x, i) => {
       const pct = x.sale ? Math.round((1 - x.sale / x.reg) * 100) : 0;
       const url = STORE_URL(x.c.cc, x.c.lang, x.id);
-      const isLow = ready && x.sale && x.eff <= x.low;
+      const mark = siteOn('low') ? LOW_NAME[x.hl] : '';
+      // 特價中：這次特價之前的最低價（新史低也寫，看得出便宜多少）；沒特價：紀錄裡出現過的最低價
+      const before = x.base >= 0 && (x.base < x.eff - 1e-6 || (mark && x.hl === 2));
       return h('li', { class: 'row' + (x === part.find((r) => r.eff > 0) ? ' best' : '') + (x.c.cc === S.cc ? ' here' : '') },
         h('span', { class: 'rank', text: String(i + 1) }),
         h('span', { class: 'where' }, h('span', { class: 'cc', text: x.c.cc }), x.c.name,
@@ -991,14 +1003,16 @@
         h('span', { class: 'nt' }, h('small', null, x.c.cur === 'TWD' ? 'NT$' : '約 NT$'), nt(x.twd)),
         h('span', { class: 'detail' },
           x.sale ? [h('span', null, money(x.sale, x.c.cur), ' ', h('s', null, money(x.reg, x.c.cur))), h('span', { class: 'pct', text: `−${pct}%` }), x.end ? h('span', null, `至 ${md(x.end * 1000)}`) : null] : h('span', null, x.reg > 0 ? money(x.reg, x.c.cur) : '免費', x.reg > 0 ? '（原價）' : ''),
-          isLow && siteOn('low') ? h('span', { class: 'lowmark', text: '史低' }) : ready && x.low < x.eff ? h('span', null, `最低紀錄 ${money(x.low, x.c.cur)}（${md(x.lowDay * 86400000)}）`) : null));
+          mark ? h('span', { class: 'lowmark', text: mark }) : null,
+          before ? h('span', null, `${x.sale ? '之前最低' : '最低紀錄'} ${money(x.base, x.c.cur)}（${dayText(x.baseDay)}）`) : null));
     }));
     const [pickBtn, pickPanel, list] = PICK.view(rows, draw);
     const foot = h('div', { class: 'gfoot' },
       h('p', null, `共 ${rows.length} 個地區有販售。台幣金額依 ${S.meta.ratesDate || ''} 匯率換算，未含刷卡海外手續費，實際以商店結帳金額為準。`),
       entry.z === 2 ? h('p', null, '「可能有中文」是依其他地區版本或中文商品名推定，購買前請再確認。') : null,
       h('p', null, '各地區的帳號與付款限制不同，部分地區（例如日本）不接受海外發行的信用卡，購買前請先確認。'),
-      !siteOn('low') ? null : h('p', null, ready ? `史低是指 ${S.meta.since} 開始追蹤以來的最低價。` : `歷史低價從 ${S.meta.since} 開始累積，滿 ${S.meta.histMinDays} 天後才會標示史低。`),
+      !siteOn('low') ? null : h('p', null, `新史低、平史低是跟 ${sinceText()} 開始記錄以來、這次特價之前的最低價比；之前沒有特價紀錄可以比的不會標。`,
+        entry.n[1] ? ['更早的價格可以到 ', extLink(`https://www.dekudeals.com/search?q=${encodeURIComponent(entry.n[1])}`, 'more-link', 'Deku Deals ↗'), ' 查（英文網站，有美國等地區更久以前的價格）。'] : null),
       rows.length < 4 ? h('p', null, '只列出已確認是同一款遊戲的地區。各區商品編號不同，名稱對不上的地區暫時不會出現在這裡。') : null);
     return [h('section', { class: 'gsec' }, h('div', { class: 'pickhead' }, h('h3', null, '各地區的價格'), pickBtn), pickPanel, list), foot];
   }
@@ -1497,7 +1511,7 @@
   function drawAdmin(view, T) {
     const LATER = '其他人下次打開網站就會生效。';
     const switches = adminGroup(T, '標籤開關', true, (body, { save }) => {
-      body.append(h('ul', { class: 'sets' }, SITE_TAGS.map(([id, name, desc, more]) => switchRow(id, name, [desc, id === 'low' && !histReady() ? `現在還在累積紀錄，滿 ${S.meta.histMinDays} 天後才會開始標。` : more], siteOn(id), async (ev) => {
+      body.append(h('ul', { class: 'sets' }, SITE_TAGS.map(([id, name, desc, more]) => switchRow(id, name, [desc, more], siteOn(id), async (ev) => {
         const btn = ev.currentTarget;
         const off = siteOn(id) ? [...S.site.off, id] : S.site.off.filter((x) => x !== id);
         btn.setAttribute('aria-checked', String(!off.includes(id)));
@@ -1767,7 +1781,7 @@
           !siteOn('zh') ? null : h('li', null, h('span', { class: 'tag zh', text: '中文' }), ' 資料明確標示有中文。'),
           !siteOn('zh') ? null : h('li', null, h('span', { class: 'tag zh maybe', text: '中文？' }), ' 推定有中文（其他地區的版本有中文，或商店用中文名稱販售）。不同地區的版本內容可能不同，購買前請再確認。'),
           !siteOn('party') ? null : h('li', null, partyTag(), ' 任天堂官方把它歸在「派對」類型。按「特價」頁的「派對」可以只看這些；只在日本或美洲販售的遊戲沒有類型資料，不會標。'),
-          !siteOn('low') ? null : h('li', null, h('span', { class: 'tag low', text: '史低' }), ` 目前是 ${m.since} 開始追蹤以來的最低價。追蹤滿 ${m.histMinDays} 天後才會出現。`),
+          !siteOn('low') ? null : h('li', null, lowTag(2), ' ', lowTag(1), ` 跟 ${sinceText()} 開始記錄以來、這次特價之前的最低價比：更便宜是新史低，一樣是平史低。之前沒有特價紀錄可以比的不會標，所以剛開始記錄的這段時間會比較少。各地區各比各的。`),
           S.hasRec ? h('li', null, h('span', { class: 'tag rec', text: '推薦' }), ' 站長推薦的遊戲，有些會附一句短評。') : null,
           S.liveCats.length ? h('li', null, S.liveCats.flatMap((c) => [h('span', { class: 'tag cat', text: c.name }), ' ']), '這是站長自己分的類。') : null,
           h('li', null, '綠色的「更便宜」提示：同一款遊戲在別的地區換算後比較便宜。用「選擇國家」選過的話，只提示選好的國家。'))),
