@@ -1417,6 +1417,7 @@
             h('span', { class: 'title', text: name }),
             h('span', { class: 'meta' },
               best ? h('span', null, '最便宜：', h('span', { class: 'cc' }, best.c.cc), ` ${best.c.name} ${best.c.cur === 'TWD' ? '' : '約 '}NT$`, h('b', null, nt(best.twd))) : null,
+              best ? lowTag(best.hl) : null, // 最便宜那一區是新史低／平史低
               e.y ? partyTag() : null, recTag(markOfEntry(e)), catTags(markOfEntry(e)),
               onSale ? h('span', { class: 'onsale', text: `${onSale} 個地區特價中` }) : h('span', { text: best ? '目前沒有特價' : '你選的國家沒有販售' }))),
           starBtn(k, 'star'));
