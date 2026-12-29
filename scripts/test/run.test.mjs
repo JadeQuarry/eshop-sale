@@ -368,34 +368,70 @@ test('完整流程：第一次執行', async () => {
   assert.ok(search.some((r) => r[1] === '薩爾達傳說 王國之淚' && r[2] === 'The Legend of Zelda: Tears of the Kingdom'));
 });
 
-test('完整流程：隔天只做日常更新，20 天後更低價會標史低', async () => {
+test('完整流程：隔天只做日常更新；同一波特價不標史低，之後每一波跟之前的最低價比', async () => {
   const dirs = await tmpDirs();
-  const d1 = new Date('2026-12-01T12:00:00Z');
-  const w1 = createWorld({ now: d1, saleSeed: 3 });
-  await run({ http: fastHttp(w1), ...dirs, aliases, now: d1, log: () => {}, env: ENV });
-  const fullCalls = w1.calls['api.ec.nintendo.com'];
+  const DAYN = (iso) => Math.floor(Date.parse(iso) / 86400000);
+  const go = async (day, opt, since) => {
+    const now = new Date(day + 'T12:00:00Z');
+    const world = createWorld({ now, saleSeed: 3, ...opt, saleStart: new Date(since + 'T00:00:00Z') });
+    const meta = await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
+    const hk = (await readJson(path.join(dirs.outDir, 'sale', 'HK.json'))).items;
+    assert.ok(hk.length > 5);
+    // 遊戲頁用的資料：每一列特價對回它在各地區價格表裡的那一筆
+    const row = async (x) => (await readJson(path.join(dirs.outDir, 'cmp', shardOf(x[11], meta.shards) + '.json')))[x[11]].c.HK;
+    return { world, meta, hk, row };
+  };
 
-  const d2 = new Date('2026-12-02T12:00:00Z');
-  const w2 = createWorld({ now: d2, saleSeed: 3 });
-  const m2 = await run({ http: fastHttp(w2), ...dirs, aliases, now: d2, log: () => {}, env: ENV });
-  assert.ok(w2.calls['api.ec.nintendo.com'] < fullCalls / 3, `日常更新的查詢次數應該少很多（${w2.calls['api.ec.nintendo.com']} vs ${fullCalls}）`);
-  assert.equal(m2.status.sources['ids-us'].full, false);
-  assert.equal(w2.calls['ec.nintendo.com'] || 0, 0, '已經認得的美區遊戲不用再查一次');
-  assert.equal(m2.since, '2026-12-01');
+  const a = await go('2026-12-01', {}, '2026-11-28');
+  const fullCalls = a.world.calls['api.ec.nintendo.com'];
+  assert.ok(a.hk.every((x) => x[10] === 0), '開始記錄時就在特價的：沒有之前的價格可以比');
+  assert.deepEqual((await a.row(a.hk[0])).slice(4), [-1, 0, 0], '之前最低不知道');
+  assert.equal(a.meta.histMinDays, undefined, '不再有「滿幾天才標」');
+  const first = new Map(a.hk.map((x) => [x[0], x[5]])); // 商品編號 → 第一波的特價
 
-  const d3 = new Date('2026-12-21T12:00:00Z');
-  const w3 = createWorld({ now: d3, saleSeed: 3, deeper: 5 });
-  const m3 = await run({ http: fastHttp(w3), ...dirs, aliases, now: d3, log: () => {}, env: ENV });
-  assert.equal(m3.status.sources['ids-us'].full, true, '超過 7 天要重新完整掃描');
-  const hk = await readJson(path.join(dirs.outDir, 'sale', 'HK.json'));
-  assert.ok(hk.items.length > 5);
-  assert.ok(hk.items.every((x) => x[10] === 1), '比之前更低的特價應全部標為史低');
+  const b = await go('2026-12-02', {}, '2026-11-28');
+  assert.ok(b.world.calls['api.ec.nintendo.com'] < fullCalls / 3, `日常更新的查詢次數應該少很多（${b.world.calls['api.ec.nintendo.com']} vs ${fullCalls}）`);
+  assert.equal(b.meta.status.sources['ids-us'].full, false);
+  assert.equal(b.world.calls['ec.nintendo.com'] || 0, 0, '已經認得的美區遊戲不用再查一次');
+  assert.equal(b.meta.since, '2026-12-01');
+  assert.ok(b.hk.every((x) => x[10] === 0), '同一波特價隔天再更新：不會因為「昨天也是這個價錢」就變成平史低');
 
-  const d4 = new Date('2026-12-22T12:00:00Z');
-  const w4 = createWorld({ now: d4, saleSeed: 3, deeper: 0 });
-  await run({ http: fastHttp(w4), ...dirs, aliases, now: d4, log: () => {}, env: ENV });
-  const hk4 = await readJson(path.join(dirs.outDir, 'sale', 'HK.json'));
-  assert.ok(hk4.items.every((x) => x[10] === 0), '價格回到比史低高時不該標史低');
+  const c = await go('2026-12-21', { deeper: 5 }, '2026-12-20');
+  assert.equal(c.meta.status.sources['ids-us'].full, true, '超過 7 天要重新完整掃描');
+  assert.deepEqual(c.hk.map((x) => x[10]), c.hk.map(() => 2), '新的一波比之前更低：新史低');
+  for (const x of c.hk.slice(0, 5)) assert.deepEqual((await c.row(x)).slice(4), [first.get(x[0]), DAYN('2026-12-01'), 2], '之前最低是第一波的價格');
+  const second = new Map(c.hk.map((x) => [x[0], x[5]]));
+  {
+    const rank = await readJson(path.join(dirs.outDir, 'rank.json'));
+    const rows = Object.values(rank.G).flatMap((g) => Object.values(g.c));
+    assert.ok(rows.some((p) => p.length === 7 && p[6] === 2), '關注排行的卡片也拿得到標籤');
+    assert.ok(rows.every((p) => (p.length === 7 && p[6] > 0) || p.length === 4), '沒有標籤的維持四欄');
+  }
+
+  const d = await go('2026-12-22', {}, '2026-12-22');
+  assert.ok(d.hk.every((x) => x[10] === 0), '比之前的最低價貴：不標');
+  for (const x of d.hk.slice(0, 5)) assert.deepEqual((await d.row(x)).slice(4), [second.get(x[0]), DAYN('2026-12-21'), 0], '遊戲頁寫得出之前最低是多少、哪一天');
+
+  const e = await go('2026-12-23', { deeper: 5 }, '2026-12-23');
+  assert.deepEqual(e.hk.map((x) => x[10]), e.hk.map(() => 1), '回到之前的最低價：平史低');
+});
+
+test('舊的最低價紀錄（只有價格與日期）：接著用，年末特賣這種記錄中途就在跑的特價不會被標', async () => {
+  const dirs = await tmpDirs();
+  const go = async (day) => {
+    const now = new Date(day + 'T12:00:00Z');
+    const world = createWorld({ now, saleSeed: 3, saleStart: new Date('2026-11-28T00:00:00Z') });
+    await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
+    return (await readJson(path.join(dirs.outDir, 'sale', 'HK.json'))).items;
+  };
+  await go('2026-12-01');
+  const f = path.join(dirs.stateDir, 'hist-HK.json');
+  const old = await readJson(f);
+  assert.ok(Object.values(old).length > 5 && Object.values(old).every((e) => e.length === 5));
+  await fs.writeFile(f, JSON.stringify(Object.fromEntries(Object.entries(old).map(([o, e]) => [o, e.slice(0, 2)]))));
+  const hk = await go('2026-12-02');
+  assert.ok(hk.length > 5 && hk.every((x) => x[10] === 0));
+  assert.ok(Object.values(await readJson(f)).every((e) => e.length === 5), '這次有價格的都轉成新格式');
 });
 
 test('美國商店有價格、卻沒有商品頁的：不會誤以為網站不給連，新遊戲照樣認得；查不到的記下來，不用每次重查', async () => {

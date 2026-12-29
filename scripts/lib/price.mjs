@@ -24,8 +24,6 @@ export function parsePrices(json) {
 export function isSale(p, nowSec) {
   return !!(p && p.st === 'onsale' && p.sale !== undefined && p.sale < p.reg && (!p.start || p.start <= nowSec + 3600) && (!p.end || p.end > nowSec));
 }
-// 現在實際要付的價格
-export const effPrice = (p, nowSec) => (isSale(p, nowSec) ? p.sale : p.reg);
 
 // 查一批商品在某國的價格。
 // take()：每送一個請求前先問一次，回傳 false 表示額度或時間用完了，就此停手。

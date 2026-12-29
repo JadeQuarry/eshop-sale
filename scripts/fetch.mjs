@@ -6,7 +6,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BASE, COUNTRIES, FAMILY_REF, FAMILIES, countriesOf, URLS, HOST_LIMITS, LIMITS, USER_AGENT } from './lib/config.mjs';
 import { createHttp, pool } from './lib/http.mjs';
-import { priceMany, isSale, effPrice, range } from './lib/price.mjs';
+import { priceMany, isSale, range } from './lib/price.mjs';
+import { NONE, track, lowFlag } from './lib/lows.mjs';
 import {
   fetchEuCatalog, parseUsBest, parseJpListing, parseJpProduct, parseHkTitlePage, parseHkSoftwarePage, parseHkLegacy,
   resolveUsSlug, nameFromSlug, parseUsProduct, getRates, decodeEntities,
@@ -662,7 +663,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   const joined = []; // 靠識別碼、唸法、截圖這些線索合起來的，記進紀錄
   const groups = buildGroups(matchable(), aliases, joined);
 
-  // ── 7. 歷史低價（從第一次執行那天開始累積）──
+  // ── 7. 歷史低價（從第一次執行那天開始累積；規則在 lib/lows.mjs）──
   const hist = {};
   for (const c of COUNTRIES) {
     const h = (hist[c.cc] = await readJson(S(`hist-${c.cc}.json`), {}));
@@ -670,12 +671,13 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     if (!m) continue;
     for (const [o, p] of m) {
       if (p.st !== 'onsale') continue;
-      const cur = effPrice(p, nowSec);
-      const e = h[o];
-      if (!e || cur < e[0]) h[o] = [cur, dayNum];
+      const sale = isSale(p, nowSec);
+      const cur = sale ? p.sale : p.reg;
+      if (cur <= 0 && p.reg > 0) continue; // 限時免費不算進最低價，不然送過一次就永遠不會再標
+      // 任天堂給的特價開始時間不同，就是新的一波
+      h[o] = track(h[o], cur, dayNum, sale ? p.start || 1 : 0, sale && p.start ? Math.floor(p.start / 86400) : 0);
     }
   }
-  const histReady = dayNum - dayOf(meta.since) >= lim('HISTORY_MIN_DAYS');
 
   // ── 8. 輸出給 app 的資料 ──
   const N = lim('CMP_SHARDS');
@@ -705,8 +707,10 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         if (!p || p.st !== 'onsale') continue;
         const sale = isSale(p, nowSec);
         const eff = sale ? p.sale : p.reg;
-        const h = hist[cc][rec.off] || [eff, dayNum];
-        table[cc] = [rec.off, p.reg, sale ? p.sale : 0, sale ? p.end || 0 : 0, h[0], h[1]];
+        // 第 5～7 欄：這一波特價之前的最低價（不知道是 -1）、那一天、標籤（0 不標、1 平史低、2 新史低）
+        const h = hist[cc][rec.off];
+        const base = h && h.length >= 5 ? h[2] : NONE;
+        table[cc] = [rec.off, p.reg, sale ? p.sale : 0, sale ? p.end || 0 : 0, base, base === NONE ? 0 : h[3], sale ? lowFlag(base, p.sale, p.reg) : 0];
         starts[cc] = sale ? p.start || 0 : 0;
         const twd = eff * rates[curOf[cc]];
         if (eff > 0 && (!best || twd < best.twd)) best = { cc, twd };
@@ -766,9 +770,8 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
         const row = table[cc];
         if (!row || !row[2] || row[1] <= 0) continue;
         const twd = row[2] * rates[curOf[cc]];
-        const lw = histReady && row[2] <= row[4] ? 1 : 0;
         const b = best && best.cc !== cc && best.twd < twd * 0.99 ? [best.cc, Math.round(best.twd)] : ['', 0];
-        saleLists[cc].push([rec.off, title, sub, packImg(img), row[1], row[2], row[3], starts[cc], plat, zhLevel(g, fam), lw, g.key, b[0], b[1], more, party]);
+        saleLists[cc].push([rec.off, title, sub, packImg(img), row[1], row[2], row[3], starts[cc], plat, zhLevel(g, fam), row[6], g.key, b[0], b[1], more, party]);
         if (party) partySale[cc] = (partySale[cc] || 0) + 1;
         if (!img) {
           noImg[cc] = (noImg[cc] || 0) + 1;
@@ -809,7 +812,7 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     const keep = new Set(lists.flatMap((l) => l.slice(0, 120)));
     for (const key of lists.flat()) if (Object.values(entryOf(key).c).some((p) => p[2] > 0)) keep.add(key);
     const G = {};
-    for (const key of keep) G[key] = { ...entryOf(key), c: Object.fromEntries(Object.entries(entryOf(key).c).map(([cc, p]) => [cc, p.slice(0, 4)])) };
+    for (const key of keep) G[key] = { ...entryOf(key), c: Object.fromEntries(Object.entries(entryOf(key).c).map(([cc, p]) => [cc, p[6] ? p : p.slice(0, 4)])) }; // 有史低標籤的才帶後面幾欄
     for (const k of ['d', 'w', 'm']) for (const f of ['now', 'prev']) if (rank[k][f]) rank[k][f] = rank[k][f].filter((key) => keep.has(key));
     await writeJson(path.join(outDir, 'rank.json'), { ...rank, G });
     log(`關注排行：${rank.day}，今日 ${rank.d.now.length} 款、累積 ${Object.keys(rankLog.days).length} 天`);
@@ -820,7 +823,6 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     v: 1,
     updated: now.toISOString(),
     since: meta.since,
-    histMinDays: lim('HISTORY_MIN_DAYS'),
     rates,
     ratesDate: meta.ratesDate,
     shards: N,

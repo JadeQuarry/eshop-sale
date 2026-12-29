@@ -191,11 +191,12 @@ const START = { eu: 100, us: 5000, hk: 9000, jp: 12000 };
 const STEP = { eu: 13, us: 11, hk: 7, jp: 9 };
 
 // opts：now（模擬的現在時間）、saleSeed（換一個數字就換一批特價）、deeper（特價再打幾折，用來測史低）、
+//       saleStart（每一筆特價都從這個時間開始；不給的話每款各自從幾天前開始）、
 //       block（要模擬連不上的網站清單）、priceFailRate（價格介面失敗比例）、priceBlockAfter（價格介面查幾次之後開始回 403）、
 //       ghosts（美國商店多幾款有價格、卻沒有商品頁的）、hold（最後幾款特價中的美區遊戲還沒上架）
 // sample：產生預覽用的範例資料時開。測試時會隨意挑一些遊戲標成 18 歲以上或派對，範例資料則不標 18 歲以上、派對只標真的像派對的
 const PARTY_NAME = /派對|Party|Sports|Overcooked|WarioWare|1-2-Switch|Bomberman|桃太郎|Among Us|Fall Guys|Kart|Taiko|太鼓|Just Dance/i;
-export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block = [], priceFailRate = 0, priceBlockAfter = 0, ghosts = 0, hold = 0, sample = false } = {}) {
+export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, saleStart = null, block = [], priceFailRate = 0, priceBlockAfter = 0, ghosts = 0, hold = 0, sample = false } = {}) {
   const nowSec = Math.floor(now.getTime() / 1000);
   const isParty = (g, rest) => (sample ? PARTY_NAME.test(`${g.en} ${g.zh}`) : g.i % 5 === rest);
   const games = GAMES.map((g, i) => {
@@ -213,12 +214,13 @@ export function createWorld({ now = new Date(), saleSeed = 1, deeper = 0, block 
       const r = rng(i * 101 + f.charCodeAt(0) * 17 + f.charCodeAt(1) + saleSeed * 1009);
       if (r() < 0.58) {
         const pct = Math.min(90, DISCOUNTS[Math.floor(r() * DISCOUNTS.length)] + deeper);
-        sale[f] = { pct, start: nowSec - Math.floor(1 + r() * 9) * 86400, end: nowSec + Math.floor(1 + r() * 14) * 86400 + 3600 * 7 };
+        const start = nowSec - Math.floor(1 + r() * 9) * 86400;
+        sale[f] = { pct, start: saleStart ? Math.floor(saleStart.getTime() / 1000) : start, end: nowSec + Math.floor(1 + r() * 14) * 86400 + 3600 * 7 };
       }
     }
     if (hkOnly) {
       for (const f of ['eu', 'us', 'jp']) delete sale[f];
-      sale.hk = sale.hk || { pct: Math.min(90, 50 + deeper), start: nowSec - 2 * 86400, end: nowSec + 5 * 86400 + 3600 * 7 };
+      sale.hk = sale.hk || { pct: Math.min(90, 50 + deeper), start: saleStart ? Math.floor(saleStart.getTime() / 1000) : nowSec - 2 * 86400, end: nowSec + 5 * 86400 + 3600 * 7 };
       sale.tw = sale.tw || sale.hk;
     }
     return { i, en, zh, ja, plat, usd, zhOk, tw: !jpOnly && !flags.includes('X'), jpOnly, hkOnly, gone: flags.includes('G'), byId: flags.includes('I'), ids, sale, hash: fakeHash(i + 1) };
