@@ -65,10 +65,12 @@ const FLAVORS = {
   extra: /art ?book|アートブック|soundtrack|サウンドトラック|原聲|付き/i, dlc: /\bdlc\b|追加|season pass|シーズンパス|擴充|アップグレード|upgrade/i,
   collection: /collection|コレクション|合輯|合集|精選集/i, trilogy: /trilogy|トリロジー|三部作/i, remaster: /remaster|リマスター|重製|重制/i, remake: /remake|リメイク/i,
   online: /online|オンライン/i, anniversary: /anniversary|アニバーサリー|周年|週年/i, edition: /edition|エディション/i,
+  // 好友通行證（Friend's Pass）：免費下載、跟本體用同一個識別碼，但是另一個商品
+  pass: /friend[’']?s?\s*pass|フレンドパス|[好朋]友通行[證证]/i,
 };
 const flavorsOf = (s) => Object.keys(FLAVORS).filter((k) => FLAVORS[k].test(s));
 // 換了語言，名稱裡的「合輯」「重製」常常有寫沒寫；這幾種則是價格不同的另一個商品
-const APART = ['deluxe', 'complete', 'ultimate', 'gold', 'premium', 'limited', 'bundle', 'demo', 'extra', 'dlc', 'online'];
+const APART = ['deluxe', 'complete', 'ultimate', 'gold', 'premium', 'limited', 'bundle', 'demo', 'extra', 'dlc', 'online', 'pass'];
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 
 // 名稱裡的數字（第幾代、第幾集）。羅馬數字也算；單獨的 I、V、X 常常是別的意思，不算
