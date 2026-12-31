@@ -726,7 +726,9 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     const plat = FAMILIES.some((f) => R[f] && R[f].plat === 2) ? 2 : 1;
     const zAny = Math.min(...FAMILIES.filter((f) => R[f]).map((f) => zhLevel(g, f) || 9));
     const entry = (cmp[shardOf(g.key, N)][g.key] = { n: [zhName, enName, jaName], i: packImg(img), p: plat, z: zAny === 9 ? 0 : zAny, c: table });
-    for (const fam of ['jp', 'us']) if (g.recs[fam]) rankKey.set(fam + g.recs[fam].off, g.key);
+    // 關注排行不列免費遊戲（有賣的地區原價全部是 0），後面的往前遞補。每天記下來的名次照舊完整記，只在輸出時排除
+    const freeGame = Object.values(table).every((p) => !(p[1] > 0));
+    for (const fam of ['jp', 'us']) if (g.recs[fam] && !freeGame) rankKey.set(fam + g.recs[fam].off, g.key);
     let party = 0; // 官方類型有「派對」的遊戲
     // 詳細資料：港台官方頁面（中文）為主，歐洲官方清單補充
     {
@@ -794,16 +796,6 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
   await fs.rm(outDir, { recursive: true, force: true });
   await fs.mkdir(path.join(outDir, 'sale'), { recursive: true });
   await fs.mkdir(path.join(outDir, 'cmp'), { recursive: true });
-  for (const c of COUNTRIES) {
-    saleLists[c.cc].sort((a, b) => a[5] / a[4] - b[5] / b[4]); // 折扣最多的排前面
-    await writeJson(path.join(outDir, 'sale', c.cc + '.json'), { cc: c.cc, items: saleLists[c.cc] });
-  }
-  for (let i = 0; i < N; i++) await writeJson(path.join(outDir, 'cmp', i + '.json'), cmp[i]);
-  await fs.mkdir(path.join(outDir, 'info'), { recursive: true });
-  for (let i = 0; i < NI; i++) await writeJson(path.join(outDir, 'info', i + '.json'), infoOut[i]);
-  status.info = { games: infoCount, hk: Object.keys(hkDetail).length, jp: Object.keys(jpDetail).length };
-  log(`詳細資料：${infoCount} 款（港台官方頁面 ${Object.keys(hkDetail).length} 款、日本商店 ${Object.keys(jpDetail).length} 款）`);
-  await writeJson(path.join(outDir, 'search.json'), search);
   // 關注排行：名次之外，附上要顯示的遊戲資料（特價中的，加上每種排行的前 120 名），網頁就不用再一款一款讀
   const rank = boards(rankLog, (src, off) => rankKey.get(src + off));
   if (rank) {
@@ -817,6 +809,19 @@ export async function run({ http, stateDir, outDir, aliases = {}, now = new Date
     await writeJson(path.join(outDir, 'rank.json'), { ...rank, G });
     log(`關注排行：${rank.day}，今日 ${rank.d.now.length} 款、累積 ${Object.keys(rankLog.days).length} 天`);
   }
+  // 特價清單每一列最後一欄：本月關注排行的名次（跟排行檔同一份名單，從 1 起算；沒進排行是 0），「全部特價」照排行排時用
+  const rankPos = new Map(rank ? rank.m.now.map((key, i) => [key, i + 1]) : []);
+  for (const c of COUNTRIES) {
+    for (const x of saleLists[c.cc]) x.push(rankPos.get(x[11]) || 0);
+    saleLists[c.cc].sort((a, b) => a[5] / a[4] - b[5] / b[4]); // 折扣最多的排前面
+    await writeJson(path.join(outDir, 'sale', c.cc + '.json'), { cc: c.cc, items: saleLists[c.cc] });
+  }
+  for (let i = 0; i < N; i++) await writeJson(path.join(outDir, 'cmp', i + '.json'), cmp[i]);
+  await fs.mkdir(path.join(outDir, 'info'), { recursive: true });
+  for (let i = 0; i < NI; i++) await writeJson(path.join(outDir, 'info', i + '.json'), infoOut[i]);
+  status.info = { games: infoCount, hk: Object.keys(hkDetail).length, jp: Object.keys(jpDetail).length };
+  log(`詳細資料：${infoCount} 款（港台官方頁面 ${Object.keys(hkDetail).length} 款、日本商店 ${Object.keys(jpDetail).length} 款）`);
+  await writeJson(path.join(outDir, 'search.json'), search);
   const MK = lim('MAKER_SHARDS');
   log(`廠商：${await makers.write(outDir, MK)} 家`);
   const outMeta = {

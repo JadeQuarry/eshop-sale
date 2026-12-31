@@ -416,6 +416,39 @@ test('完整流程：隔天只做日常更新；同一波特價不標史低，�
   assert.deepEqual(e.hk.map((x) => x[10]), e.hk.map(() => 1), '回到之前的最低價：平史低');
 });
 
+test('關注排行不列免費遊戲，名次紀錄照舊；特價清單每一列帶本月排行的名次', async () => {
+  const dirs = await tmpDirs();
+  const now = new Date('2026-12-01T12:00:00Z');
+  const world = createWorld({ now, saleSeed: 3, free: 2 });
+  const meta = await run({ http: fastHttp(world), ...dirs, aliases, now, log: () => {}, env: ENV });
+  const rank = await readJson(path.join(dirs.outDir, 'rank.json'));
+  const isFree = (e) => Object.values(e.c).length > 0 && Object.values(e.c).every((p) => !(p[1] > 0)); // 有價格資料，而且每個地區原價都是 0
+  // 那兩款真的被收進來、也真的是免費的，這個測試才有意義
+  const all = {};
+  for (let i = 0; i < meta.shards; i++) Object.assign(all, await readJson(path.join(dirs.outDir, 'cmp', i + '.json')));
+  const freeKeys = Object.keys(all).filter((k) => all[k].c && isFree(all[k]));
+  assert.equal(freeKeys.length, 2);
+  const top = world.games.filter((g) => g.ids.us !== undefined).reverse();
+  const log = await readJson(path.join(dirs.stateDir, 'rank.json'));
+  assert.deepEqual(log.days[rank.day].us.slice(0, 2), [top[0].ids.us, top[1].ids.us], '每天記下來的名次照舊完整記');
+
+  const lists = ['d', 'w', 'm'].flatMap((k) => [rank[k].now, rank[k].prev || []]);
+  assert.ok(rank.m.now.length > 10);
+  for (const l of lists) assert.deepEqual(l.filter((k) => freeKeys.includes(k)), [], '排行不該有免費遊戲');
+  assert.deepEqual(Object.keys(rank.G).filter((k) => isFree(rank.G[k])), [], '附的遊戲資料裡也沒有');
+
+  let ranked = 0;
+  for (const c of meta.countries) {
+    const { items } = await readJson(path.join(dirs.outDir, 'sale', c.cc + '.json'));
+    for (const x of items) {
+      assert.equal(x.length, 17);
+      assert.equal(x[16], rank.m.now.indexOf(x[11]) + 1, `${c.cc} ${x[1]} 的名次要跟排行檔一致（沒進排行是 0）`);
+      if (x[16]) ranked++;
+    }
+  }
+  assert.ok(ranked > 5, `有名次的特價列 ${ranked} 筆`);
+});
+
 test('舊的最低價紀錄（只有價格與日期）：接著用，年末特賣這種記錄中途就在跑的特價不會被標', async () => {
   const dirs = await tmpDirs();
   const go = async (day) => {
