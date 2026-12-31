@@ -51,7 +51,7 @@
   };
 
   const S = {
-    tab: 'sale', cc: store.get('cc', 'TW'), sort: store.get('sort', 'pct'), plat: store.get('plat', 0),
+    tab: 'sale', cc: store.get('cc', 'TW'), sort: store.get('sort', 'rank'), plat: store.get('plat', 0),
     zh: false, low: false, best: false, party: false, q: '', sq: '', hideAdult: store.get('hideAdult', true),
     nopes: store.get('nope', []), nopeCodes: new Set(), nopeNames: new Set(),
     rec: false, cat: new Set(), // 篩選：站長推薦、分類標籤
@@ -480,7 +480,8 @@
   }
 
   // ───────── 特價清單 ─────────
-  const SORTS = [['pct', '折扣最多'], ['price', '價格最低'], ['end', '即將結束'], ['new', '最新開始'], ['name', '依名稱']];
+  // 「關注排行」：照本月關注排行的名次（特價清單每一列的最後一欄，沒進排行是 0），沒進排行的排在後面、照折扣最多。沒選過排序的人預設用它
+  const SORTS = [['rank', '關注排行'], ['pct', '折扣最多'], ['price', '價格最低'], ['end', '即將結束'], ['new', '最新開始'], ['name', '依名稱']];
   let saleDom = null;
   let observer = null;
 
@@ -580,13 +581,14 @@
     };
     const rows = shown.filter((r) => marked(r) && (!S.hideAdult || !isAdult([r[1], r[2], r[14]], markOfRow(r, cc))) && (!S.plat || r[8] === S.plat) && (!picked('zh') || r[9] > 0) && (!picked('low') || r[10]) && (!picked('party') || r[15] === 1) && (!S.best || !r[12]) && (!q || normQ(r[1] + r[2] + (r[14] || '')).includes(q)));
     const by = {
+      rank: (a, b) => (a[16] || 1e9) - (b[16] || 1e9) || pct(b) - pct(a) || a[5] - b[5], // 舊資料沒有這一欄，當作沒名次
       pct: (a, b) => pct(b) - pct(a) || a[5] - b[5],
       price: (a, b) => a[5] - b[5],
       end: (a, b) => (a[6] || 9e12) - (b[6] || 9e12),
       new: (a, b) => b[7] - a[7],
       name: (a, b) => a[1].localeCompare(b[1], 'zh-Hant'),
     };
-    viewRows = rows.sort(by[S.sort] || by.pct);
+    viewRows = rows.sort(by[S.sort] || by.rank);
     saleDom.count.textContent = rows.length === shown.length
       ? `${c.name}特價中 ${rows.length.toLocaleString('en-US')} 款`
       : `${c.name}特價中 ${shown.length.toLocaleString('en-US')} 款，符合條件 ${rows.length.toLocaleString('en-US')} 款`;
@@ -664,7 +666,7 @@
     }) : [h('li', { class: 'state' }, h('b', null, '排行裡沒有符合的遊戲'), PICK.list() ? '目前只看你選的國家，可以到遊戲頁的「選擇國家」多選幾個。' : '等下一次更新就會有新的排行。')]));
     dom.note.replaceChildren(`本月是最近 ${BOARD_DAYS} 天的平均${days < BOARD_DAYS ? `，目前累積 ${days} 天` : ''}。`,
       was ? `升降是跟再前面 ${BOARD_DAYS} 天比。` : `滿 ${BOARD_DAYS} 天後開始標出升降。`,
-      h('br'), '名次依日本、美國任天堂商店的人氣順序計算，不是銷售數字，也不是本站的收藏數。');
+      h('br'), '名次依日本、美國任天堂商店的人氣順序計算，不是銷售數字，也不是本站的收藏數。不列免費遊戲。');
   }
   // 升降：正的是上升幾名、負的是下降幾名、0 沒變、null 是上一期不在前 50 名
   const move = (n) => (n === null ? h('span', { class: 'move new', text: '新進榜' })
@@ -1575,11 +1577,11 @@
 
     const first = adminGroup(T, '「全部特價」的預設地區和排序', false, (body, { save }) => {
       const cc = h('select', { class: 'select', id: 'startCc' }, S.meta.countries.map((c) => h('option', { value: c.cc, selected: c.cc === (S.site.start.cc || 'TW') }, c.name)));
-      const sort = h('select', { class: 'select', id: 'startSort' }, SORTS.map(([v, label]) => h('option', { value: v, selected: v === (S.site.start.sort || 'pct') }, label)));
+      const sort = h('select', { class: 'select', id: 'startSort' }, SORTS.map(([v, label]) => h('option', { value: v, selected: v === (S.site.start.sort || 'rank') }, label)));
       const go2 = () => save({ start: { cc: cc.value, sort: sort.value } }, `已儲存：第一次來的人打開「全部特價」，會先看到${country(cc.value).name}，依「${SORTS.find(([v]) => v === sort.value)[1]}」排序。`);
       cc.addEventListener('change', go2);
       sort.addEventListener('change', go2);
-      body.append(h('p', { class: 'muted', text: '只影響還沒有自己選過地區或排序的人；選過的人照他自己的。打開網站先看到的是「關注排行」，不受這裡影響。' }),
+      body.append(h('p', { class: 'muted', text: '只影響還沒有自己選過地區或排序的人；選過的人照他自己的。排序選「關注排行」是照本月關注排行的名次排，沒進排行的排在後面。打開網站先看到的「關注排行」那一頁不受這裡影響。' }),
         h('label', { class: 'fld' }, h('span', null, '先看哪個地區'), cc), h('label', { class: 'fld' }, h('span', null, '怎麼排序'), sort));
     });
 
@@ -1759,8 +1761,8 @@
         h('p', null, '查看任天堂 eShop 各地區的特價，並把同一款遊戲在不同地區的價格換算成新台幣比一比。' + UNOFFICIAL)),
       h('section', null, h('h2', null, '怎麼用'),
         h('ul', null,
-          !m.rank ? null : h('li', null, '「關注排行」：打開網站就會先看到，列出最近 30 天人氣最高的前 50 名，並標出名次升降。名次依日本、美國任天堂商店的人氣順序計算，每天更新；只要有任何一個地區在特價就會列出來，也可以改看全部遊戲。'),
-          h('li', null, (m.rank ? '「全部特價」：在「特價」頁最上面切換，' : '「特價」：') + '選地區看現在打折的遊戲，可依折扣、價格、截止時間排序。'),
+          !m.rank ? null : h('li', null, '「關注排行」：打開網站就會先看到，列出最近 30 天人氣最高的前 50 名，並標出名次升降。名次依日本、美國任天堂商店的人氣順序計算，每天更新；只要有任何一個地區在特價就會列出來，也可以改看全部遊戲。免費遊戲不列進排行。'),
+          h('li', null, (m.rank ? '「全部特價」：在「特價」頁最上面切換，' : '「特價」：') + '選地區看現在打折的遊戲。' + (m.rank ? '一開始照關注排行的名次排，沒進排行的排在後面；也' : '') + '可依折扣、價格、截止時間排序。'),
           h('li', null, '點任何一款遊戲：打開遊戲頁面，上方有五個分頁——「價格」是各地區由便宜排到貴；「語言」是各區版本對應的語言；「評論」是' + (siteOn('tags') ? '玩家標籤，以及' : '') + '巴哈姆特、Metacritic、YouTube 的評價連結；「資訊」是發售日、廠商、類型、容量、人數等；「畫面」是官方截圖與預告片。'),
           h('li', null, '遊戲頁的價格清單上方有「選擇國家」，可以只列出你想看的國家。「收藏」頁的最便宜、紅點和特價通知也會照著看。選好的只存在這台裝置。'),
           h('li', null, '語言、資訊、畫面取自任天堂官方商品頁：港台有賣的遊戲是中文資料，其餘先用歐洲官方的英文資料。遊戲介紹只放開頭一小段，完整內容請點連結到官方頁面看。這些資料是一款一款讀的，特價中的會先補齊。'),
